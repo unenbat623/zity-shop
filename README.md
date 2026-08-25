@@ -68,6 +68,7 @@ Odoo ERP-тэй нэгдсэн design system болон нэгдсэн хэрэ�
 - Modal, BottomSheet, drawer гурав нэг `useDialogBehavior` hook-оос ижил зан төлөв
   авна — Esc, scroll lock, focus trap, focus сэргээлт, зөв ARIA
 - `ErrorBoundary` — render алдаа гарвал цагаан дэлгэц биш, дахин ачаалах гарц
+- `VITE_ERROR_REPORT_URL` тохируулбал frontend crash report-ууд backend/Sentry tunnel руу явна
 - Toast мэдэгдэл, skeleton ачаалалт, хоосон төлөвийн ойлгомжтой заавар
 - `prefers-reduced-motion` дэмжлэг, гарнаас удирдах focus ring, aria шошго
 
@@ -135,6 +136,8 @@ Deploy хийхээсээ өмнө [`docs/production-audit.md`](docs/production-
 | --- | --- | --- |
 | `VITE_DEMO_MODE=false` | Vercel env | Хуурамч төлбөр, хуурамч хүргэлтийг хаана |
 | `VITE_ADMIN_EMAILS` | Vercel env | Тохируулаагүй бол admin dashboard бүрэн хаагдана |
+| `VITE_REQUIRE_SERVER_CHECKOUT_VALIDATION=true` | Vercel env | Нийт дүн, купон, нөөцийг client-д итгэхгүй шалгана |
+| `VITE_ERROR_REPORT_URL` | Vercel env | Production crash-уудыг console-д алдахгүй бүртгэнэ |
 | Supabase Redirect URLs | Supabase dashboard | Байхгүй бол нэвтрэлт Chef рүү буцна |
 | Chef `ALLOWED_ORIGINS` | Chef backend env | CORS |
 

@@ -5,6 +5,7 @@ import {
   toChefPaymentMethod,
   toChefUnit,
 } from './zityChefService';
+import { mapOdooProduct } from './odooService';
 
 /**
  * Эдгээр хөрвүүлэлт нь Chef-ийн Postgres CHECK constraint-той нягт холбоотой.
@@ -103,5 +104,44 @@ describe('toCategorySlug', () => {
 
   it('танихгүй ангиллыг zity-chef болгоно', () => {
     expect(toCategorySlug('Тодорхойгүй')).toBe('zity-chef');
+  });
+});
+
+describe('mapOdooProduct', () => {
+  it('Odoo snake_case талбаруудыг Delguur product болгож хөрвүүлнэ', () => {
+    const product = mapOdooProduct(
+      {
+        id: 42,
+        default_code: 'SKU-42',
+        display_name: 'Монгол лууван',
+        list_price: 3500,
+        qty_available: 12,
+        uom_name: 'кг',
+        categ_name: '🥦 Ногоо',
+        image_url: 'https://example.com/carrot.jpg',
+      },
+      0
+    );
+
+    expect(product).toMatchObject({
+      id: 'odoo-42',
+      odooId: 42,
+      sku: 'SKU-42',
+      name: 'Монгол лууван',
+      price: 3500,
+      stock: 12,
+      unit: 'кг',
+      categorySlug: 'vegetables',
+      isLiveSynced: true,
+    });
+  });
+
+  it('дутуу талбарт тогтвортой fallback үүсгэнэ', () => {
+    const product = mapOdooProduct({}, 2);
+
+    expect(product.sku).toBe('ODOO-3');
+    expect(product.name).toBe('Odoo бараа 3');
+    expect(product.price).toBe(0);
+    expect(product.stock).toBe(0);
   });
 });

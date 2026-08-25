@@ -114,6 +114,10 @@ export interface IntegrationSyncState {
 export interface Order {
   id: string;
   odooOrderRef: string;
+  /** Odoo sale.order-ийн numeric ID — backend буцаавал deep link/invoice-д ашиглана */
+  odooOrderId?: number;
+  /** Odoo account.move invoice reference */
+  odooInvoiceRef?: string;
   /** Zity Chef дээрх захиалгын дугаар (ZITY-xxxxxx). Давхардлыг таних түлхүүр. */
   chefOrderRef?: string;
   /** Chef DB-ээс уншсан захиалга эсэх — эдгээрийг локалаас цуцлах боломжгүй */
@@ -135,6 +139,15 @@ export interface Order {
   estimatedDeliveryTime?: string;
   odooSync: IntegrationSyncState;
   chefSync: IntegrationSyncState;
+}
+
+export interface OdooReconciliationSummary {
+  checkedOrders: number;
+  missingInOdoo: number;
+  missingInDelguur: number;
+  amountMismatches: number;
+  statusMismatches: number;
+  message: string;
 }
 
 export interface OdooConfig {

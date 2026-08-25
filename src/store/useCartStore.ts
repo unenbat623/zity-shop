@@ -21,9 +21,9 @@ export const MIN_ORDER_AMOUNT = 10_000;
 /**
  * ⚠️ Купонууд одоогоор frontend дээр байна — bundle-ээс уншигдана.
  *
- * Мөн нийт дүнг client тооцоод backend руу илгээдэг тул хэрэглэгч дүнг
- * өөрчилж чадна. Production-д купоны хүчинтэй байдал болон эцсийн дүнг
- * ЗААВАЛ сервер талд дахин тооцох ёстой (docs/production-audit.md, #11).
+ * Нийт дүнг UI дээр шуурхай харуулахын тулд client талд тооцдог ч checkout
+ * хийхийн өмнө Chef backend-ийн `/store/checkout/validate` endpoint дээр дахин
+ * баталгаажуулна (production дээр `VITE_REQUIRE_SERVER_CHECKOUT_VALIDATION=true`).
  */
 const COUPONS: Record<string, number> = {
   ZITYCHEF2026: 10,
@@ -78,6 +78,9 @@ interface CartState {
 function unitPrice(item: { price: number; discountPrice?: number }): number {
   return item.discountPrice ?? item.price;
 }
+
+/** Real catalog rows are uuids; the offline fallback catalog's are not. */
+const CATALOG_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 export const useCartStore = create<CartState>()(
   persist(
@@ -357,6 +360,18 @@ export const useCartStore = create<CartState>()(
         const { items, deliveryMode, pickupTime } = get();
 
         if (items.length === 0) return 'Сагс хоосон байна.';
+
+        // A cart built while the Chef backend was unreachable holds products
+        // from the offline fallback catalog, whose ids are placeholders ("p1")
+        // and whose prices are not the live ones. The server rejects them —
+        // `store_products.id` is a uuid column — so without this the customer
+        // only found out at checkout, after filling a basket at prices we would
+        // not have honoured. The cart is persisted, so a stale one outlives the
+        // outage that created it and has to be caught here too.
+        const stale = items.find((item) => !CATALOG_ID_RE.test(String(item.id)));
+        if (stale) {
+          return `"${stale.name}" барааны мэдээлэл хуучирсан байна. Сагсаа шинэчилнэ үү.`;
+        }
 
         const missing = items.find((item) => item.isUnavailable);
         if (missing) {

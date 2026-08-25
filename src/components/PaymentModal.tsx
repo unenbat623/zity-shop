@@ -2,18 +2,24 @@ import { useEffect, useState } from 'react';
 import { AlertTriangle, CheckCircle2, Clock, Loader2, QrCode, ShieldCheck } from 'lucide-react';
 import { Modal } from './ui/Modal';
 import { PaymentMethod } from '../types';
+import { ZityChefService } from '../services/zityChefService';
 import { formatMnt } from '../lib/format';
 
 interface PaymentModalProps {
   isOpen: boolean;
   onClose: () => void;
-  onPaymentSuccess: () => void;
+  /** Carries the settled invoice id — the order cannot be created without it. */
+  onPaymentSuccess: (invoiceId: string) => void;
   amount: number;
   paymentMethod: PaymentMethod;
 }
 
 /** Төлбөрийн QR хүчинтэй байх хугацаа (секунд) */
 const COUNTDOWN_SECONDS = 300;
+
+/** Backend-ээс төлбөр баталгаажсныг хэдэн удаа, ямар зайтай асуухыг тодорхойлно. */
+const PAYMENT_POLL_ATTEMPTS = 12;
+const PAYMENT_POLL_INTERVAL_MS = 1500;
 
 const BANKS = [
   { name: 'Хаан банк', className: 'bg-emerald-600' },
@@ -41,6 +47,9 @@ export function PaymentModal({
 }: PaymentModalProps) {
   const [secondsLeft, setSecondsLeft] = useState(COUNTDOWN_SECONDS);
   const [isProcessing, setIsProcessing] = useState(false);
+  const [invoiceId, setInvoiceId] = useState('');
+  const [invoiceError, setInvoiceError] = useState('');
+  const [isSimulated, setIsSimulated] = useState(true);
 
   // Цонх нээгдэх бүрт тоолуур шинээр эхэлнэ
   useEffect(() => {
@@ -56,18 +65,58 @@ export function PaymentModal({
     return () => clearInterval(timer);
   }, [isOpen]);
 
+  // A real invoice is raised the moment the sheet opens. The order endpoint
+  // consumes it as proof of payment, so a modal that only pretended to charge
+  // produced orders the backend refused with 402 — they existed nowhere but in
+  // the shopper's browser.
+  useEffect(() => {
+    if (!isOpen) return;
+
+    const controller = new AbortController();
+    setInvoiceId('');
+    setInvoiceError('');
+
+    void ZityChefService.createPaymentInvoice({
+      amount,
+      signal: controller.signal,
+    }).then((result) => {
+      if (controller.signal.aborted) return;
+      if (result.success && result.invoiceId) {
+        setInvoiceId(result.invoiceId);
+        setIsSimulated(result.simulated !== false);
+      } else {
+        setInvoiceError(result.message);
+      }
+    });
+
+    return () => controller.abort();
+  }, [isOpen, amount]);
+
   const isExpired = secondsLeft === 0;
   const minutes = Math.floor(secondsLeft / 60);
   const seconds = secondsLeft % 60;
+  const canPay = Boolean(invoiceId) && !isExpired && !isProcessing;
 
-  const handlePay = () => {
-    if (isProcessing || isExpired) return;
+  const handlePay = async () => {
+    if (!canPay) return;
     setIsProcessing(true);
-    // Банкны баталгаажуулалтыг дуурайлган богино хугацаа хүлээнэ
-    setTimeout(() => {
-      setIsProcessing(false);
-      onPaymentSuccess();
-    }, 1200);
+    setInvoiceError('');
+
+    // Poll the backend, which asks QPay itself — the modal never decides on its
+    // own that money arrived. In simulated mode the invoice self-approves after
+    // a couple of seconds, so the same loop covers both.
+    for (let attempt = 0; attempt < PAYMENT_POLL_ATTEMPTS; attempt += 1) {
+      const check = await ZityChefService.checkPayment(invoiceId);
+      if (check.paid) {
+        setIsProcessing(false);
+        onPaymentSuccess(invoiceId);
+        return;
+      }
+      await new Promise((resolve) => setTimeout(resolve, PAYMENT_POLL_INTERVAL_MS));
+    }
+
+    setIsProcessing(false);
+    setInvoiceError('Төлбөр баталгаажсангүй. Дахин оролдоно уу.');
   };
 
   return (
@@ -83,18 +132,32 @@ export function PaymentModal({
       footer={
         <p className="flex items-center justify-center gap-1.5 text-[10px] text-text-subtle">
           <ShieldCheck className="h-3 w-3 text-emerald-500" />
-          Демо төлбөрийн симуляц — бодит гүйлгээ хийгдэхгүй.
+          {isSimulated
+            ? 'Демо горим — гүйлгээ хийгдэхгүй, захиалга л бүртгэгдэнэ.'
+            : 'Төлбөрийг QPay-ээс баталгаажуулна.'}
         </p>
       }
     >
       {/* Хуурамч төлбөрийг бодит гэж эндүүрэхээс сэргийлж дээд талд нь тодоор бичнэ */}
-      <div className="mb-4 flex items-start gap-2 rounded-2xl border border-amber-500/30 bg-amber-500/10 p-3 text-[11px] font-bold leading-relaxed text-amber-600">
-        <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
-        <span>
-          ДЕМО ТӨЛБӨР — бодит гүйлгээ хийгдэхгүй. Энэ цонх зөвхөн урсгалыг харуулах
-          зорилготой бөгөөд production дээр идэвхгүй байна.
-        </span>
-      </div>
+      {isSimulated && (
+        <div className="mb-4 flex items-start gap-2 rounded-2xl border border-amber-500/30 bg-amber-500/10 p-3 text-[11px] font-bold leading-relaxed text-amber-600">
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+          <span>
+            ДЕМО ТӨЛБӨР — QPay тохируулаагүй тул бодит гүйлгээ хийгдэхгүй. Захиалга
+            бүртгэгдэх боловч мөнгө шилжихгүй.
+          </span>
+        </div>
+      )}
+
+      {invoiceError && (
+        <div
+          role="alert"
+          className="mb-4 flex items-start gap-2 rounded-2xl border border-red-500/30 bg-red-500/10 p-3 text-[11px] font-bold leading-relaxed text-red-500"
+        >
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+          <span>{invoiceError}</span>
+        </div>
+      )}
 
       <div className="mb-4 rounded-2xl bg-gradient-to-r from-emerald-600 to-teal-500 p-4 text-center text-white shadow-md">
         <span className="block text-xs font-medium text-emerald-100">Төлөх нийт дүн</span>
@@ -151,8 +214,8 @@ export function PaymentModal({
           {BANKS.map((bank) => (
             <button
               key={bank.name}
-              onClick={handlePay}
-              disabled={isProcessing || isExpired}
+              onClick={() => void handlePay()}
+              disabled={!canPay}
               className={`${bank.className} rounded-xl px-2 py-2 text-center text-[11px] font-bold text-white transition-all hover:opacity-90 active:scale-95 disabled:opacity-40`}
             >
               {bank.name}
@@ -162,8 +225,8 @@ export function PaymentModal({
       </div>
 
       <button
-        onClick={handlePay}
-        disabled={isProcessing || isExpired}
+        onClick={() => void handlePay()}
+        disabled={!canPay}
         className="zity-btn-primary w-full py-3.5 text-sm"
       >
         {isProcessing ? (

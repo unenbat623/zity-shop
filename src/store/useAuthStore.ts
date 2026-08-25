@@ -4,6 +4,7 @@ import { persist } from 'zustand/middleware';
 import { AuthAccount, DeliveryAddress, UserProfile } from '../types';
 import { AuthError, SupabaseAuthService } from '../services/supabaseAuthService';
 import { setAuthTokenProvider, setUnauthorizedHandler } from '../services/apiClient';
+import { ZityChefService } from '../services/zityChefService';
 import { isAdminEmail, isSupabaseConfigured } from '../lib/env';
 
 /**
@@ -87,6 +88,8 @@ interface AuthState {
   removeAddress: (id: string) => void;
   setSelectedAddressIndex: (index: number) => void;
   toggleZityChefConnection: () => void;
+  refreshPoints: () => Promise<void>;
+  setPoints: (points: number) => void;
   addPoints: (amount: number) => void;
 }
 
@@ -206,6 +209,7 @@ export const useAuthStore = create<AuthState>()(
               status: account ? 'authenticated' : 'guest',
               infoMessage: hadAuthPayload && account ? `Тавтай морил, ${account.name}!` : null,
             });
+            if (account) void get().refreshPoints();
           } catch (error) {
             set({
               account: null,
@@ -236,6 +240,7 @@ export const useAuthStore = create<AuthState>()(
         try {
           const account = await SupabaseAuthService.signInWithPassword(email, password);
           set({ account, status: 'authenticated', infoMessage: `Тавтай морил, ${account.name}!` });
+          void get().refreshPoints();
           return true;
         } catch (error) {
           set({
@@ -264,6 +269,7 @@ export const useAuthStore = create<AuthState>()(
             status: result.account ? 'authenticated' : 'guest',
             infoMessage: result.account ? `Бүртгэл амжилттай! Тавтай морил, ${result.account.name}.` : null,
           });
+          if (result.account) void get().refreshPoints();
           return { ok: true, needsEmailConfirmation: false };
         } catch (error) {
           set({
@@ -418,6 +424,31 @@ export const useAuthStore = create<AuthState>()(
         });
       },
 
+      refreshPoints: async () => {
+        const { account } = get();
+        if (!account) return;
+
+        const result = await ZityChefService.fetchLoyaltyPoints();
+        if (result.success) {
+          get().setPoints(result.points);
+        }
+      },
+
+      setPoints: (points) => {
+        const { account } = get();
+        if (!account) return;
+
+        set((state) => {
+          const data = state.userData[account.id] ?? EMPTY_USER_DATA;
+          return {
+            userData: {
+              ...state.userData,
+              [account.id]: { ...data, zityPoints: Math.max(0, Math.round(points)) },
+            },
+          };
+        });
+      },
+
       addPoints: (amount) => {
         const { account } = get();
         if (!account || amount <= 0) return;
@@ -529,6 +560,7 @@ function subscribeToAuthChanges(): void {
     if (status === 'idle' || status === 'loading') return;
 
     useAuthStore.setState({ account, status: account ? 'authenticated' : 'guest' });
+    if (account) void useAuthStore.getState().refreshPoints();
   });
 }
 

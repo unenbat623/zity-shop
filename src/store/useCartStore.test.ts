@@ -2,9 +2,12 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { DELIVERY_FEE, FREE_DELIVERY_THRESHOLD, MIN_ORDER_AMOUNT, useCartStore } from './useCartStore';
 import { Product } from '../types';
 
+/** Catalog products are uuids in the real store, and the cart now requires it. */
+const CATALOG_ID = '00000000-0000-4000-8000-000000000001';
+
 function makeProduct(overrides: Partial<Product> = {}): Product {
   return {
-    id: 'p1',
+    id: CATALOG_ID,
     sku: 'TEST-001',
     name: 'Туршилтын бараа',
     price: 10_000,
@@ -29,12 +32,12 @@ describe('нөөцийн хязгаар', () => {
     const store = useCartStore.getState();
 
     expect(store.addItem(product, 3).ok).toBe(true);
-    expect(useCartStore.getState().getItemQuantity('p1')).toBe(3);
+    expect(useCartStore.getState().getItemQuantity(CATALOG_ID)).toBe(3);
 
     // Нөөц дүүрсэн — дахин нэмэх боломжгүй
     const result = useCartStore.getState().addItem(product, 1);
     expect(result.ok).toBe(false);
-    expect(useCartStore.getState().getItemQuantity('p1')).toBe(3);
+    expect(useCartStore.getState().getItemQuantity(CATALOG_ID)).toBe(3);
   });
 
   it('нөөцөөс хэтэрсэн хүсэлтийг нөөцөөр хязгаарлана', () => {
@@ -42,7 +45,7 @@ describe('нөөцийн хязгаар', () => {
     const result = useCartStore.getState().addItem(product, 10);
 
     expect(result.ok).toBe(true);
-    expect(useCartStore.getState().getItemQuantity('p1')).toBe(4);
+    expect(useCartStore.getState().getItemQuantity(CATALOG_ID)).toBe(4);
   });
 
   it('нөөцгүй барааг огт нэмэхгүй', () => {
@@ -129,21 +132,21 @@ describe('checkout шалгалт', () => {
 describe('тоо ширхэг өөрчлөх', () => {
   it('1-ээс бууруулбал сагснаас хасагдана', () => {
     useCartStore.getState().addItem(makeProduct(), 1);
-    useCartStore.getState().decreaseQuantity('p1');
+    useCartStore.getState().decreaseQuantity(CATALOG_ID);
     expect(useCartStore.getState().items).toHaveLength(0);
   });
 
   it('setQuantity нөөцөөр хязгаарлагдана', () => {
     useCartStore.getState().addItem(makeProduct({ stock: 5 }), 1);
-    const result = useCartStore.getState().setQuantity('p1', 99);
+    const result = useCartStore.getState().setQuantity(CATALOG_ID, 99);
 
     expect(result.ok).toBe(false);
-    expect(useCartStore.getState().getItemQuantity('p1')).toBe(5);
+    expect(useCartStore.getState().getItemQuantity(CATALOG_ID)).toBe(5);
   });
 
   it('0 болговол хасагдана', () => {
     useCartStore.getState().addItem(makeProduct(), 2);
-    useCartStore.getState().setQuantity('p1', 0);
+    useCartStore.getState().setQuantity(CATALOG_ID, 0);
     expect(useCartStore.getState().items).toHaveLength(0);
   });
 });
@@ -200,7 +203,7 @@ describe('каталогтой тааруулах', () => {
     const result = useCartStore.getState().reconcileWithCatalog([makeProduct({ stock: 2 })]);
 
     expect(result.reducedQuantity).toEqual(['Туршилтын бараа']);
-    expect(useCartStore.getState().getItemQuantity('p1')).toBe(2);
+    expect(useCartStore.getState().getItemQuantity(CATALOG_ID)).toBe(2);
   });
 
   it('хоосон каталог сагсыг устгахгүй', () => {
@@ -209,5 +212,50 @@ describe('каталогтой тааруулах', () => {
 
     expect(result.unavailable).toHaveLength(0);
     expect(useCartStore.getState().items).toHaveLength(1);
+  });
+});
+
+/**
+ * When the Chef backend is unreachable the catalog falls back to a bundled
+ * offline copy whose products carry placeholder ids ("p1") and prices that are
+ * not the live ones. The server rejects those ids outright — `store_products.id`
+ * is a uuid column — so a customer used to fill a basket at prices we would not
+ * honour and only hit the wall at checkout. The cart is persisted, so a stale
+ * one also outlives the outage that produced it.
+ */
+describe('офлайн каталогийн хуучирсан бараа', () => {
+  it('placeholder id-тэй барааг захиалахыг зогсооно', () => {
+    const offlineProduct = makeProduct({ id: 'p1', name: 'Үхрийн цул мах' });
+    useCartStore.getState().addItem(offlineProduct, 1);
+
+    const issue = useCartStore.getState().getCheckoutIssue();
+
+    expect(issue).toContain('Үхрийн цул мах');
+    expect(issue).toContain('хуучирсан');
+  });
+
+  it('нэг хуучин бараа байхад л бүх сагсыг зогсооно', () => {
+    useCartStore.getState().addItem(makeProduct(), 1);
+    useCartStore.getState().addItem(makeProduct({ id: 'p7', name: 'Хуучин' }), 1);
+
+    expect(useCartStore.getState().getCheckoutIssue()).toContain('хуучирсан');
+  });
+
+  it('каталогийн жинхэнэ бараа хэвийн өнгөрнө', () => {
+    useCartStore.getState().addItem(makeProduct({ price: MIN_ORDER_AMOUNT }), 1);
+
+    expect(useCartStore.getState().getCheckoutIssue()).toBeNull();
+  });
+
+  it('хуучин барааг нөөцийн алдаанаас түрүүнд мэдэгдэнэ', () => {
+    // Both problems at once: the stale id is the one the customer can act on,
+    // and telling them to remove a product that is not really in the catalog
+    // would be the more confusing message.
+    useCartStore.getState().addItem(makeProduct({ id: 'p2', stock: 1 }), 1);
+    useCartStore.setState((state) => ({
+      items: state.items.map((item) => ({ ...item, isUnavailable: true })),
+    }));
+
+    expect(useCartStore.getState().getCheckoutIssue()).toContain('хуучирсан');
   });
 });

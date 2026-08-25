@@ -159,7 +159,7 @@ export function CheckoutScreen() {
     }
   };
 
-  const processOrder = async () => {
+  const processOrder = async (invoiceId?: string) => {
     const address = requiresAddress ? selectedAddress : pickupAddress;
     if (!address) {
       showToast('Хүргэлтийн хаяг олдсонгүй.', 'error');
@@ -168,29 +168,34 @@ export function CheckoutScreen() {
 
     setIsPaymentModalOpen(false);
 
-    const order = await createOrder({
-      items,
-      deliveryMode,
-      address,
-      pickupTime,
-      paymentMethod,
-      subtotal: getSubtotal(),
-      discountAmount: getDiscountAmount(),
-      deliveryFee: getDeliveryFee(),
-      totalAmount: totalPrice,
-      couponCode: couponCode || undefined,
-    });
+    try {
+      const order = await createOrder({
+        items,
+        deliveryMode,
+        address,
+        pickupTime,
+        paymentMethod,
+        subtotal: getSubtotal(),
+        discountAmount: getDiscountAmount(),
+        deliveryFee: getDeliveryFee(),
+        totalAmount: totalPrice,
+        couponCode: couponCode || undefined,
+        invoiceId,
+      });
 
-    setIsOrderPlaced(true);
-    clearCart();
+      setIsOrderPlaced(true);
+      clearCart();
 
-    if (order.odooSync.status === 'failed' || order.chefSync.status === 'failed') {
-      showToast('Захиалга үүслээ. Зарим синк амжилтгүй — дэлгэрэнгүйгээс дахин илгээж болно.', 'warning');
-    } else {
-      showToast(`${order.id} захиалга амжилттай баталгаажлаа.`, 'success');
+      if (order.odooSync.status === 'failed' || order.chefSync.status === 'failed') {
+        showToast('Захиалга үүслээ. Зарим синк амжилтгүй — дэлгэрэнгүйгээс дахин илгээж болно.', 'warning');
+      } else {
+        showToast(`${order.id} захиалга амжилттай баталгаажлаа.`, 'success');
+      }
+
+      navigate(`/orders/${order.id}`, { replace: true });
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : 'Захиалга баталгаажсангүй.', 'error');
     }
-
-    navigate(`/orders/${order.id}`, { replace: true });
   };
 
   return (
@@ -483,7 +488,7 @@ export function CheckoutScreen() {
       <PaymentModal
         isOpen={isPaymentModalOpen}
         onClose={() => setIsPaymentModalOpen(false)}
-        onPaymentSuccess={() => void processOrder()}
+        onPaymentSuccess={(invoiceId) => void processOrder(invoiceId)}
         amount={totalPrice}
         paymentMethod={paymentMethod}
       />

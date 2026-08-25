@@ -2,6 +2,7 @@ import { Component, ErrorInfo, ReactNode } from 'react';
 import { AlertOctagon, RefreshCw } from 'lucide-react';
 
 import { IS_DEV } from '../lib/env';
+import { reportFrontendError } from '../services/errorReporting';
 
 interface ErrorBoundaryProps {
   children: ReactNode;
@@ -26,9 +27,8 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
   }
 
   componentDidCatch(error: Error, info: ErrorInfo): void {
-    // Production дээр энд алдаа хянах систем рүү (Sentry гэх мэт) илгээнэ.
-    // Одоохондоо консолд бичнэ — чимээгүй алга болохоос сэргийлнэ.
     console.error('[Zity] Аппад алдаа гарлаа:', error, info.componentStack);
+    reportFrontendError(error, info.componentStack ?? undefined);
   }
 
   private handleReload = (): void => {

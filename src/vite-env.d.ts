@@ -10,6 +10,12 @@ interface ImportMetaEnv {
   /** Апп-ын public хаяг (OG/canonical). Жишээ: https://zity-shop.vercel.app */
   readonly VITE_SITE_URL?: string;
 
+  /** Frontend render алдааг POST JSON-оор авах public endpoint */
+  readonly VITE_ERROR_REPORT_URL?: string;
+
+  /** Checkout үнэ/купон/нөөцийг backend дээр заавал баталгаажуулах эсэх */
+  readonly VITE_REQUIRE_SERVER_CHECKOUT_VALIDATION?: string;
+
   /** OAuth-ийн дараа буцаж ирэх суурь хаяг. Хоосон = одоогийн origin */
   readonly VITE_AUTH_REDIRECT_URL?: string;
 
@@ -21,10 +27,6 @@ interface ImportMetaEnv {
 
   readonly VITE_SUPABASE_URL?: string;
   readonly VITE_SUPABASE_ANON_KEY?: string;
-
-  readonly VITE_ODOO_URL?: string;
-  readonly VITE_ODOO_DB?: string;
-  readonly VITE_ODOO_USERNAME?: string;
 
   /** Admin dashboard-д хандах эрхтэй имэйлүүд, таслалаар тусгаарлана */
   readonly VITE_ADMIN_EMAILS?: string;

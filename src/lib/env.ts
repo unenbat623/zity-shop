@@ -6,12 +6,39 @@
  * SMTP password зэргийг ХЭЗЭЭ Ч энд оруулахгүй (docs/chef-backend-env.md).
  */
 
-function readString(key: keyof ImportMetaEnv, fallback = ''): string {
-  const value = import.meta.env[key];
+/**
+ * Every environment variable this app is allowed to see, read by literal name.
+ *
+ * `import.meta.env[key]` with a computed key cannot be analysed statically, so
+ * Vite gave up and inlined the WHOLE env object — every `VITE_*` in `.env`
+ * shipped to the browser whether the code read it or not. Anything a teammate
+ * prefixes `VITE_` by mistake would be published with the next deploy.
+ *
+ * Listing the names here keeps the bundle to exactly these values: a variable
+ * that is not in this map cannot reach the client, however it is named.
+ */
+const PUBLIC_ENV = {
+  VITE_ADMIN_EMAILS: import.meta.env.VITE_ADMIN_EMAILS,
+  VITE_APP_ENV: import.meta.env.VITE_APP_ENV,
+  VITE_APP_NAME: import.meta.env.VITE_APP_NAME,
+  VITE_AUTH_REDIRECT_URL: import.meta.env.VITE_AUTH_REDIRECT_URL,
+  VITE_DEMO_MODE: import.meta.env.VITE_DEMO_MODE,
+  VITE_ERROR_REPORT_URL: import.meta.env.VITE_ERROR_REPORT_URL,
+  VITE_REQUIRE_SERVER_CHECKOUT_VALIDATION: import.meta.env.VITE_REQUIRE_SERVER_CHECKOUT_VALIDATION,
+  VITE_SITE_URL: import.meta.env.VITE_SITE_URL,
+  VITE_SUPABASE_ANON_KEY: import.meta.env.VITE_SUPABASE_ANON_KEY,
+  VITE_SUPABASE_URL: import.meta.env.VITE_SUPABASE_URL,
+  VITE_ZITY_CHEF_API_URL: import.meta.env.VITE_ZITY_CHEF_API_URL,
+} as const;
+
+type PublicEnvKey = keyof typeof PUBLIC_ENV;
+
+function readString(key: PublicEnvKey, fallback = ''): string {
+  const value = PUBLIC_ENV[key];
   return typeof value === 'string' && value.trim() !== '' ? value.trim() : fallback;
 }
 
-function readBoolean(key: keyof ImportMetaEnv, fallback: boolean): boolean {
+function readBoolean(key: PublicEnvKey, fallback: boolean): boolean {
   const value = readString(key).toLowerCase();
   if (value === 'true' || value === '1') return true;
   if (value === 'false' || value === '0') return false;
@@ -20,6 +47,20 @@ function readBoolean(key: keyof ImportMetaEnv, fallback: boolean): boolean {
 
 export const IS_DEV = import.meta.env.DEV;
 
+/**
+ * `index.html`-д deploy үед бичсэн backend хаяг, байвал.
+ *
+ * Орлуулагдаагүй placeholder (`__…__`) болон хоосон утгыг үл тоомсорлоно, тэгэхгүй
+ * бол орлуулалт хийгээгүй deploy бүх хүсэлтийг утгагүй хаяг руу илгээнэ.
+ */
+export function runtimeChefApiUrl(): string {
+  if (typeof document === 'undefined') return '';
+  const content =
+    document.querySelector('meta[name="zity-chef-api"]')?.getAttribute('content')?.trim() ?? '';
+  if (!content || content.startsWith('__')) return '';
+  return content.replace(/\/+$/, '');
+}
+
 export const env = {
   appName: readString('VITE_APP_NAME', 'Zity Delguur'),
   appEnv: readString('VITE_APP_ENV', IS_DEV ? 'development' : 'production'),
@@ -27,8 +68,31 @@ export const env = {
   /** Апп-ын public хаяг — OG/canonical зэрэг абсолют URL шаарддаг газарт */
   siteUrl: readString('VITE_SITE_URL', 'https://zity-shop.vercel.app').replace(/\/+$/, ''),
 
-  /** Zity Chef backend-ийн public base URL */
-  chefApiUrl: readString('VITE_ZITY_CHEF_API_URL', 'http://localhost:3002').replace(/\/+$/, ''),
+  /**
+   * Zity Chef backend-ийн public base URL.
+   *
+   * Эхлээд `index.html` доторх `zity-chef-api` meta шошгыг үзнэ. `VITE_*` утга
+   * bundle дотор шатаагддаг тул backend нүүхэд апп-ыг дахин build хийхээс өөр
+   * аргагүй болдог; статик index.html-ийг засахад JS хөндөх шаардлагагүй.
+   */
+  chefApiUrl:
+    runtimeChefApiUrl() ||
+    readString('VITE_ZITY_CHEF_API_URL', 'http://localhost:3002').replace(/\/+$/, ''),
+
+  /**
+   * Frontend алдааны report авах endpoint.
+   *
+   * Хоосон бол ErrorBoundary зөвхөн console-д бичнэ. Утга тавьсан бол render crash
+   * бүрийг POST JSON хэлбэрээр илгээнэ (Sentry tunnel, Vercel function, Chef API гэх мэт).
+   */
+  errorReportUrl: readString('VITE_ERROR_REPORT_URL').replace(/\/+$/, ''),
+
+  /**
+   * Checkout хийхээс өмнө үнэ/купон/нөөцийг Chef backend дээр баталгаажуулах эсэх.
+   *
+   * Production default: true. Dev дээр endpoint бэлэн биш үед ажиллуулахын тулд false.
+   */
+  requireServerCheckoutValidation: readBoolean('VITE_REQUIRE_SERVER_CHECKOUT_VALIDATION', !IS_DEV),
 
   supabaseUrl: readString('VITE_SUPABASE_URL').replace(/\/+$/, ''),
   supabaseAnonKey: readString('VITE_SUPABASE_ANON_KEY'),
@@ -41,12 +105,6 @@ export const env = {
    * хаягийг бичээд Supabase дээр мөн адил бүртгэнэ.
    */
   authRedirectUrl: readString('VITE_AUTH_REDIRECT_URL').replace(/\/+$/, ''),
-
-  odoo: {
-    url: readString('VITE_ODOO_URL', 'https://odoo.zity.mn').replace(/\/+$/, ''),
-    db: readString('VITE_ODOO_DB', 'zity_delguur_db'),
-    username: readString('VITE_ODOO_USERNAME', 'api_admin@zity.mn'),
-  },
 
   /** Admin dashboard-д нэвтрэх эрхтэй имэйлүүд (таслалаар тусгаарлана) */
   adminEmails: readString('VITE_ADMIN_EMAILS')

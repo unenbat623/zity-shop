@@ -10,6 +10,7 @@ import {
   ShoppingCart,
   Tag,
   Trash2,
+  WifiOff,
 } from 'lucide-react';
 
 import { AppShell } from '../components/AppShell';
@@ -18,6 +19,7 @@ import {
   useCartStore,
 } from '../store/useCartStore';
 import { useAuthStore } from '../store/useAuthStore';
+import { useCatalogStore } from '../store/useCatalogStore';
 import { useToastStore } from '../store/useToastStore';
 import { formatMnt } from '../lib/format';
 
@@ -58,6 +60,7 @@ export function CartScreen() {
 
   const account = useAuthStore((state) => state.account);
   const selectedAddress = useAuthStore((state) => state.getSelectedAddress());
+  const isCatalogLive = useCatalogStore((state) => state.connection.status === 'live');
 
   const [inputCoupon, setInputCoupon] = useState('');
 
@@ -137,6 +140,24 @@ export function CartScreen() {
     >
       <div className="grid grid-cols-1 gap-6 md:grid-cols-12">
           <div className="space-y-4 md:col-span-7">
+            {/* Каталог офлайн үед сагсанд хуучирсан үнэ, бараа орсон байж болно.
+                Төлбөр рүү ормогц татгалзахаас нь өмнө энд шууд хэлнэ. */}
+            {!isCatalogLive && (
+              <div
+                role="status"
+                className="flex items-start gap-2 rounded-2xl border border-amber-500/30 bg-amber-500/10 p-3"
+              >
+                <WifiOff className="mt-0.5 h-4 w-4 shrink-0 text-amber-500" />
+                <div className="min-w-0">
+                  <p className="text-xs font-bold text-amber-600">Каталог офлайн байна</p>
+                  <p className="mt-0.5 text-[11px] leading-relaxed text-text-muted">
+                    Үнэ, нөөц хуучин байж магадгүй. Захиалга өгөхийн өмнө холболт сэргэхийг
+                    хүлээнэ үү.
+                  </p>
+                </div>
+              </div>
+            )}
+
             {/* Хүргэлт / очиж авах */}
             <div className="flex rounded-2xl border border-border bg-surface-hover p-1">
               {(

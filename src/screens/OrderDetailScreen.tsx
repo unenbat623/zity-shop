@@ -46,6 +46,7 @@ export function OrderDetailScreen() {
   const order = useOrderStore((state) => state.orders.find((item) => item.id === id));
   const { retrySync, cancelOrder } = useOrderStore();
   const [isRetrying, setIsRetrying] = useState(false);
+  const [isCancelling, setIsCancelling] = useState(false);
 
   if (!order) {
     return (
@@ -72,8 +73,10 @@ export function OrderDetailScreen() {
     showToast('Синк дахин илгээгдлээ.', 'info');
   };
 
-  const handleCancel = () => {
-    const result = cancelOrder(order.id);
+  const handleCancel = async () => {
+    setIsCancelling(true);
+    const result = await cancelOrder(order.id);
+    setIsCancelling(false);
     showToast(result.message, result.ok ? 'info' : 'warning');
   };
 
@@ -290,10 +293,11 @@ export function OrderDetailScreen() {
 
         {canCancel && (
           <button
-            onClick={handleCancel}
+            onClick={() => void handleCancel()}
+            disabled={isCancelling}
             className="w-full rounded-2xl border border-red-500/20 bg-red-500/10 py-3 text-xs font-bold text-red-500 transition-colors hover:bg-red-500/20"
           >
-            Захиалга цуцлах
+            {isCancelling ? <Loader2 className="mx-auto h-4 w-4 animate-spin" /> : 'Захиалга цуцлах'}
           </button>
         )}
       </div>

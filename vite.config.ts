@@ -83,11 +83,25 @@ export default defineConfig(({ mode }) => {
            *
            * Эдгээр нь апп шинэчлэгдэх бүрт өөрчлөгддөггүй тул browser cache-д
            * удаан үлдэнэ — зөвхөн аппын код дахин татагдана.
+           *
+           * Жагсаалт хэлбэр (`{ react: ['react-dom'] }`) нь bare specifier-ийг л
+           * барьдаг. React 19 нь `react-dom/client`-ээр ордог бөгөөд түүний
+           * reconciler нь `react-dom/index.js`-ийн хамаарал БИШ тул уг жагсаалтад
+           * баригдалгүй `index` chunk руу унадаг байв — 49 kB "react" chunk-ийн
+           * хажууд 393 kB `index` суусан шалтгаан нь энэ. Замаар нь шалгах функц
+           * хэлбэр дэд замуудыг ч барина.
            */
-          manualChunks: {
-            react: ['react', 'react-dom', 'react-router-dom'],
-            supabase: ['@supabase/supabase-js'],
-            motion: ['motion'],
+          manualChunks(id: string) {
+            if (!id.includes('node_modules')) return undefined;
+            const path = id.split('node_modules/').pop() ?? '';
+
+            if (/^(react|react-dom|scheduler)\//.test(path)) return 'react';
+            if (path.startsWith('react-router')) return 'react';
+            if (path.startsWith('@supabase')) return 'supabase';
+            if (path.startsWith('motion') || path.startsWith('framer-motion')) return 'motion';
+            if (path.startsWith('lucide-react')) return 'icons';
+            // Үлдсэн third-party код нэг cache-лэгдэх chunk-д.
+            return 'vendor';
           },
         },
       },

@@ -124,15 +124,15 @@ Supabase нь recovery session үүсгэнэ — гэхдээ **шинэ нуу
 
 | # | Асуудал | Байршил |
 | --- | --- | --- |
-| 11 | Купон код frontend дээр hardcode (`ZITYCHEF2026` гэх мэт), нийт дүнг client тооцоод backend руу илгээдэг → хэрэглэгч дүнг өөрчилж чадна | [useCartStore.ts:20-24](../src/store/useCartStore.ts#L20-L24) |
-| 12 | Zity Points зөвхөн localStorage дээр — хэрэглэгч гараар өөрчилж чадна | [useAuthStore.ts:386](../src/store/useAuthStore.ts#L386) |
+| 11 | Купон код frontend дээр hardcode хэвээр харагдах ч checkout хийхийн өмнө `/store/checkout/validate` дээр үнэ/купон/нөөц дахин баталгаажна. Production дээр `VITE_REQUIRE_SERVER_CHECKOUT_VALIDATION=true` байх ёстой | [zityChefService.ts](../src/services/zityChefService.ts) |
+| 12 | Zity Points backend contract-д холбогдсон (`/loyalty/points`). Endpoint байхгүй үед local cached balance л харагдана | [useAuthStore.ts](../src/store/useAuthStore.ts), [zityChefService.ts](../src/services/zityChefService.ts) |
 | 13 | 401 хариу ирэхэд автомат гарах/дахин нэвтрэх урсгал байхгүй | [apiClient.ts](../src/services/apiClient.ts) |
 | 14 | `chefRequest`-ийн тайлбар "Default: тийм" гэсэн ч код нь `requireAuth = false` | [apiClient.ts:72-87](../src/services/apiClient.ts#L72-L87) |
 | 15 | `getVisibleOrders` бичигдсэн ч ашиглагдаагүй; ижил шүүлтүүр 4 газар давхардсан | 4 дэлгэц |
 | 16 | Sidebar дэх сагсны дүн `getState()`-ээр уншигддаг тул реактив биш (купон нэмэхэд шинэчлэгдэхгүй) | [Sidebar.tsx:151](../src/components/Sidebar.tsx#L151) |
 | 17 | PWA runtime cache `/api/` regex нь өөр origin дээрх Chef API-г ч барьдаг | [vite.config.ts:44](../vite.config.ts#L44) |
 | 18 | Checkout дээр очиж авах хаягийн утас хоосон байж болно → холбоо барих боломжгүй захиалга | [CheckoutScreen.tsx:68-80](../src/screens/CheckoutScreen.tsx#L68-L80) |
-| 19 | Алдаа мэдээлэх систем (Sentry гэх мэт) байхгүй | — |
+| 19 | Алдаа мэдээлэх endpoint залгагдаагүй. Frontend hook (`VITE_ERROR_REPORT_URL`) бэлэн, харин Sentry/Vercel/Chef ingest service тохируулах үлдсэн | [ErrorBoundary.tsx](../src/components/ErrorBoundary.tsx), [errorReporting.ts](../src/services/errorReporting.ts) |
 
 ---
 
@@ -190,12 +190,27 @@ Supabase нь recovery session үүсгэнэ — гэхдээ **шинэ нуу
 - [x] 8 · Admin эрхийг production дээр fail-closed болгов
 - [x] 9 · Захиалгын түүхийг хэрэглэгчээр цэвэрлэж, 50-аар хязгаарлав
 - [x] 10 · `ErrorBoundary` нэмэв
+- [x] 11 · Checkout total/coupon/stock сервер баталгаажуулалтын hook нэмэв
+- [x] 12 · Zity Points backend balance/award contract-д холбов
 - [x] 13 · 401 үед автоматаар зочин төлөвт шилжиж мэдэгдэнэ
 - [x] 14 · `requireAuth`-ийн тайлбар/кодын зөрүүг зассан
 - [x] 15 · `getVisibleOrders`-ыг бүх дэлгэцэд ашиглав
 - [x] 16 · Sidebar-ын сагсны дүнг реактив болгов
 - [x] 17 · PWA cache-ийн хамрах хүрээг Chef API-д зөв тааруулав
 - [x] 18 · Очиж авах захиалгад утас заавал шаардана
+- [x] 19 · Frontend crash reporting hook (`VITE_ERROR_REPORT_URL`) нэмэв
+- [x] Захиалга цуцлах Chef API contract (`POST /orders/:id/cancel`) холбов
+- [x] Production order tracking Chef DB-ээс тогтмол sync хийдэг болов
+- [x] Odoo product sync-ийг catalog price/stock merge хийдэг болгож, product mapper
+      тестээр бэхлэв
+- [x] Odoo order create дээр idempotency key явуулж, duplicate retry-г өмнөх ref-ээр
+      хаах contract нэмэв
+- [x] Admin dashboard дээр амжилтгүй sync-үүдийг бөөнөөр retry хийх товч нэмэв
+- [x] Odoo order status sync (`/odoo/orders/status`) contract, invoice үүсгэх
+      (`/odoo/invoices`) contract, persistent logs (`/odoo/logs`), reconciliation
+      (`/odoo/reconcile`) action-ууд нэмэв
+- [x] Admin dashboard дээр Odoo-only retry, invoice batch, backend logs, reconciliation,
+      low-stock filter, Odoo sale.order deep link нэмэв
 - [x] R1–R4 · Responsive алдаанууд
 - [x] A1–A6 · Хүртээмжийн засварууд
 - [x] S1–S5 · SEO, security header, robots.txt
@@ -221,15 +236,16 @@ npm run build       ✅ 1.5s
 
 1. **Бодит төлбөрийн интеграц** — QPay / SocialPay merchant бүртгэл, backend дээр
    invoice үүсгэх + webhook-оор баталгаажуулах. Үүнгүйгээр онлайн төлбөр ажиллахгүй.
-2. **Нийт дүнг сервер талд дахин тооцох** — купон, хүргэлтийн төлбөр, нөөцийг
-   backend дээр шалгаж баталгаажуулах (одоо client-ийн илгээсэн дүнг итгэж авдаг).
-3. **Захиалгын төлвийн жинхэнэ эх сурвалж** — Chef DB дээр `packing`/`shipping` төлөв
-   болон operator панел.
-4. **Zity Points-ыг DB рүү зөөх.**
-5. **Захиалга цуцлах API** — одоо Chef дээр үүссэн захиалгыг Delguur-ээс цуцлах
-   боломжгүй.
-6. **Алдаа хянах систем** (Sentry) + uptime monitoring.
-7. **Хууль эрх зүйн баримтыг бөглөх** — `/terms`, `/privacy` хуудсууд нэмэгдсэн.
+2. **Chef backend endpoint-уудыг хэрэгжүүлэх** — Delguur frontend дараах contract-уудыг
+   аль хэдийн дууддаг болсон: `POST /api/store/checkout/validate`,
+   `POST /api/orders/:id/cancel`, `GET/POST /api/loyalty/points`.
+3. **Chef operator panel** — Delguur production дээр Chef DB-ээс тогтмол sync хийж
+   төлвийг дагадаг болсон. Харин `packing`/`shipping` төлөв өөрчлөх operator UI/API
+   Chef талд хэрэгтэй.
+4. **Алдаа хянах endpoint** — frontend дээр `VITE_ERROR_REPORT_URL` hook бэлэн болсон.
+   Одоо Sentry tunnel, Vercel function, эсвэл Chef backend ingest endpoint залгаж,
+   uptime monitoring нэмнэ.
+5. **Хууль эрх зүйн баримтыг бөглөх** — `/terms`, `/privacy` хуудсууд нэмэгдсэн.
    Гэхдээ [`src/constants/legal.ts`](../src/constants/legal.ts) доторх компанийн нэр,
    **улсын бүртгэлийн дугаар, хаяг, утас** нь одоогоор орлуулга (`—`) байна.
    Deploy хийхээс өмнө бодит мэдээллээр солино. Мөн буцаалт, хариуцлагын хязгаарын

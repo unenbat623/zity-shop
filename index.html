@@ -11,6 +11,18 @@
       content="Zity Chef & Odoo ERP-тэй холбогдсон хүнсний хүргэлтийн платформ. Хоолны орц багц болон өдөр тутмын барааг 30 минутад."
     />
     <meta name="application-name" content="Zity Shop" />
+
+    <!--
+      Chef backend-ийн хаяг, runtime дээр.
+
+      VITE_* утга bundle дотор шатаагддаг тул backend-ийн хаяг солигдоход апп-ыг
+      бүхэлд нь дахин build хийх шаардлагатай болдог. Энэ шошгыг deploy хийсэн
+      index.html дээр засахад л хангалттай — JS дахин барих хэрэггүй.
+
+      Хоосон эсвэл "__" -оор эхэлбэл үл тоомсорлож VITE_ZITY_CHEF_API_URL руу
+      шилжинэ (dev болон одоогийн deploy-ууд хэвээрээ ажиллана).
+    -->
+    <meta name="zity-chef-api" content="" />
     <!-- Theme color: JS нь theme store-оос харгалзан шинэчилнэ -->
     <meta name="theme-color" content="#F6F8FA" />
     <meta name="color-scheme" content="light dark" />

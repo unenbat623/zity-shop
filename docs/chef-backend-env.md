@@ -45,6 +45,7 @@ VITE_ZITY_CHEF_API_URL=https://zity-chef.vercel.app
 VITE_SUPABASE_URL=<Chef-тэй ижил>
 VITE_SUPABASE_ANON_KEY=<Chef-тэй ижил>
 VITE_ADMIN_EMAILS=<Chef-ийн CHEF_ADMIN_EMAILS-тэй ижил>
+VITE_REQUIRE_SERVER_CHECKOUT_VALIDATION=true
 # VITE_AUTH_REDIRECT_URL — production дээр тохируулахгүй (хоосон орхино)
 ```
 
@@ -86,6 +87,8 @@ Browser bundle-д орсон `VITE_*` хувьсагчийг хэрэглэгч 
 | `VITE_SUPABASE_URL` | Supabase project URL |
 | `VITE_SUPABASE_ANON_KEY` | Supabase publishable (anon) key |
 | `VITE_ADMIN_EMAILS` | Admin эрхтэй имэйлүүд |
+| `VITE_REQUIRE_SERVER_CHECKOUT_VALIDATION` | Checkout total/coupon/stock-г backend дээр баталгаажуулах туг |
+| `VITE_ERROR_REPORT_URL` | Frontend crash report авах endpoint |
 | `VITE_ODOO_URL` / `VITE_ODOO_DB` / `VITE_ODOO_USERNAME` | Зөвхөн dashboard дээр харуулах мэдээлэл |
 
 **Зөвхөн backend дээр байх (secret):**
@@ -112,10 +115,30 @@ Delguur frontend дараах замуудыг дуудна (`VITE_ZITY_CHEF_API
 | GET | `/api/inventory` | Хөргөгчийн нөөц (auth) | Chef дээр байгаа ✅ |
 | POST | `/api/inventory` | Худалдаж авсан орц нэмэх (auth) | Chef дээр байгаа ✅ |
 | POST | `/api/orders` | Захиалга бүртгэх (auth) | Chef дээр байгаа ✅ |
+| POST | `/api/store/checkout/validate` | Үнэ, купон, нөөц, хүргэлтийн дүнг сервер дээр баталгаажуулах (auth) | Production-д шаардлагатай |
+| POST | `/api/orders/:id/cancel` | Chef дээр бүртгэгдсэн захиалгыг цуцлах (auth) | Production-д шаардлагатай |
+| GET | `/api/loyalty/points` | Zity Points үлдэгдэл унших (auth) | Production-д шаардлагатай |
+| POST | `/api/loyalty/points` | Захиалгын points бүртгэх / balance буцаах (auth) | Production-д шаардлагатай |
 | GET | `/api/chef/dashboard` | Admin статистик + хэрэглэгчид (auth) | Chef дээр байгаа ✅ |
 | GET | `/api/odoo/status` | Odoo bridge төлөв | Байхгүй — симуляц |
 | GET | `/api/odoo/products` | Odoo-с бараа татах | Байхгүй — симуляц |
 | POST | `/api/odoo/orders` | Odoo `sale.order` үүсгэх | Байхгүй — симуляц |
+| POST | `/api/odoo/orders/status` | Odoo order state/invoice төлөв татах | Production-д шаардлагатай |
+| POST | `/api/odoo/invoices` | `account.move` invoice үүсгэх | Production-д шаардлагатай |
+| GET | `/api/odoo/logs` | Backend persistent sync log татах | Production-д шаардлагатай |
+| POST | `/api/odoo/reconcile` | Delguur/Chef order ↔ Odoo sale.order тулгалт | Production-д шаардлагатай |
+
+Delguur frontend нь Odoo response дээр дараах чанарын хамгаалалтуудтай:
+
+- `POST /api/odoo/orders` дээр `idempotencyKey` болон `externalOrderId` нь Delguur `order.id`
+  байна. Backend үүнийг unique key болгож, retry үед давхар `sale.order` үүсгэхгүй.
+- `/api/odoo/products` нь Odoo-ийн `default_code`, `list_price`, `qty_available`,
+  `uom_name`, `categ_name` зэрэг snake_case талбаруудыг шууд хүлээж авна.
+- Odoo product sync амжилттай бол Delguur catalog-ийн үнэ/нөөц/SKU-г SKU эсвэл нэрээр
+  тааруулж шинэчилнэ.
+- Admin dashboard дээр амжилтгүй Odoo/Chef sync-үүдийг бөөнөөр retry хийх товч бий.
+- Admin dashboard дээр Odoo-only retry, order status sync, invoice үүсгэх, backend log татах,
+  reconciliation report харах action-ууд бий.
 
 ### Өгөгдлийн хөрвүүлэлтэд анхаарах зүйл
 
@@ -150,6 +173,77 @@ Chef-ийн жор үнэ агуулдаггүй тул орц багцын үн
 
 // GET /api/admin/users   (Authorization: Bearer <supabase access token>)
 { "users": [{ "id", "name", "email", "phone", "savedItems", "orderCount", "lastSeen" }] }
+
+// POST /api/store/checkout/validate
+{
+  "ok": true,
+  "items": [{ "id": "product-id", "quantity": 2, "unitPrice": 12000, "stock": 8, "available": true }],
+  "subtotal": 24000,
+  "discountAmount": 0,
+  "deliveryFee": 3000,
+  "totalAmount": 27000,
+  "couponCode": null
+}
+
+// POST /api/orders/:id/cancel
+{ "ok": true }
+
+// GET /api/loyalty/points
+{ "balance": 120 }
+
+// POST /api/loyalty/points
+{ "awarded": 27, "balance": 147 }
+
+// GET /api/odoo/products
+{
+  "products": [
+    {
+      "id": 42,
+      "default_code": "SKU-42",
+      "display_name": "Монгол лууван",
+      "list_price": 3500,
+      "qty_available": 12,
+      "uom_name": "кг",
+      "categ_name": "🥦 Ногоо",
+      "image_url": "https://..."
+    }
+  ]
+}
+
+// POST /api/odoo/orders
+{ "success": true, "odooOrderRef": "SO...", "duplicate": false }
+
+// POST /api/odoo/orders retry үед өмнөх sale.order-ийг буцааж болно
+{ "success": true, "odooOrderRef": "SO...", "duplicate": true }
+
+// POST /api/odoo/orders/status
+{
+  "orders": [
+    {
+      "externalOrderId": "ORD-...",
+      "odooOrderRef": "SO...",
+      "odooOrderId": 42,
+      "state": "sale",
+      "invoiceRef": "INV/2026/0001"
+    }
+  ]
+}
+
+// POST /api/odoo/invoices
+{ "success": true, "invoiceRef": "INV/2026/0001" }
+
+// GET /api/odoo/logs
+{ "logs": [{ "id": "log-id", "timestamp": "2026-08-24T00:00:00.000Z", "action": "sync", "status": "success", "message": "..." }] }
+
+// POST /api/odoo/reconcile
+{
+  "checkedOrders": 120,
+  "missingInOdoo": 0,
+  "missingInDelguur": 0,
+  "amountMismatches": 0,
+  "statusMismatches": 0,
+  "message": "Odoo reconciliation clean"
+}
 ```
 
 Талбарын нэр зөрсөн ч frontend нь өргөн хүрээний нэрсийг (`name`/`title`,
@@ -230,5 +324,4 @@ SMTP_FROM_NAME=Zity Delguur
 - Chef API холболтын live/локал төлөв
 
 Admin руу зөвхөн `VITE_ADMIN_EMAILS` жагсаалтад байгаа хэрэглэгч нэвтэрнэ.
-Жагсаалт хоосон бол нэвтэрсэн дурын хэрэглэгч үзэх боломжтой болох ба dashboard
-дээр анхааруулга харагдана.
+Жагсаалт хоосон бол dev дээр нээлттэй, production дээр бүрэн хаалттай байна.

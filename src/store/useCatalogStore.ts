@@ -37,6 +37,8 @@ interface CatalogState {
   loadStorefront: (options?: { force?: boolean }) => Promise<void>;
   refreshAll: () => Promise<void>;
   getProductById: (id: string) => Product | undefined;
+  /** Odoo-с ирсэн үнэ/нөөц/SKU-г одоогийн каталог дээр тааруулж шинэчилнэ */
+  applyOdooProducts: (products: Product[]) => void;
 
   /** Хөргөгчийн орцын тоог өөрчилнө (Chef DB руу бичнэ) */
   updateFridgeQuantity: (id: string, quantity: number) => Promise<{ ok: boolean; message: string }>;
@@ -151,6 +153,52 @@ export const useCatalogStore = create<CatalogState>((set, get) => ({
   },
 
   getProductById: (id) => get().products.find((product) => product.id === id),
+
+  applyOdooProducts: (odooProducts) => {
+    if (odooProducts.length === 0) return;
+
+    const bySku = new Map(
+      odooProducts.filter((product) => product.sku).map((product) => [product.sku.toLowerCase(), product])
+    );
+    const byName = new Map(odooProducts.map((product) => [product.name.toLowerCase(), product]));
+
+    set((state) => {
+      const seen = new Set<string>();
+      const merged = state.products.map((product) => {
+        const match = bySku.get(product.sku.toLowerCase()) ?? byName.get(product.name.toLowerCase());
+        if (!match) return product;
+
+        seen.add(match.id);
+        return {
+          ...product,
+          odooId: match.odooId ?? product.odooId,
+          sku: match.sku || product.sku,
+          price: match.price,
+          discountPrice: match.discountPrice,
+          stock: match.stock,
+          unit: match.unit || product.unit,
+          brand: match.brand ?? product.brand,
+          tags: Array.from(new Set([...(product.tags ?? []), 'Odoo ERP'])),
+        };
+      });
+
+      const additions = odooProducts
+        .filter((product) => !seen.has(product.id))
+        .filter(
+          (product) =>
+            !state.products.some(
+              (existing) =>
+                existing.sku.toLowerCase() === product.sku.toLowerCase() ||
+                existing.name.toLowerCase() === product.name.toLowerCase()
+            )
+        );
+
+      return {
+        products: [...merged, ...additions],
+        productsFetchedAt: Date.now(),
+      };
+    });
+  },
 
   /**
    * Тоог өөрчилнө. UI шууд шинэчлэгдэж (optimistic), сервер алдаа өгвөл

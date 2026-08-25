@@ -26,6 +26,7 @@ import {
   RecipeBundle,
 } from '../types';
 import { MOCK_PRODUCTS, RECIPE_BUNDLES } from '../constants/mockData';
+import { env } from '../lib/env';
 
 const DEFAULT_PRODUCT_IMAGE =
   'https://images.unsplash.com/photo-1542838132-92c53300491e?auto=format&fit=crop&w=600&q=80';
@@ -211,6 +212,33 @@ interface ChefOrderPayload {
   createdAt?: string;
 }
 
+interface ChefCheckoutValidationPayload {
+  ok?: boolean;
+  message?: string;
+  items?: {
+    id?: string;
+    productId?: string;
+    name?: string;
+    quantity?: number;
+    unitPrice?: number;
+    price?: number;
+    discountPrice?: number | null;
+    available?: boolean;
+    stock?: number;
+  }[];
+  subtotal?: number;
+  discountAmount?: number;
+  deliveryFee?: number;
+  totalAmount?: number;
+  couponCode?: string | null;
+}
+
+interface ChefPointsPayload {
+  points?: number;
+  balance?: number;
+  awarded?: number;
+}
+
 interface ChefDashboardPayload {
   adminEnabled?: boolean;
   realtime?: boolean;
@@ -252,6 +280,31 @@ export interface ChefDashboard {
     pendingOrders: number;
   };
   users: AdminUserRow[];
+}
+
+export interface CheckoutValidationInput {
+  items: CartItem[];
+  deliveryMode: 'delivery' | 'pickup';
+  couponCode?: string;
+  clientTotals: {
+    subtotal: number;
+    discountAmount: number;
+    deliveryFee: number;
+    totalAmount: number;
+  };
+}
+
+export interface CheckoutValidationResult {
+  ok: boolean;
+  message: string;
+  totals: {
+    subtotal: number;
+    discountAmount: number;
+    deliveryFee: number;
+    totalAmount: number;
+  };
+  couponCode?: string;
+  items: CartItem[];
 }
 
 // ── Mapper-ууд ──────────────────────────────────────────────────────────────
@@ -488,6 +541,97 @@ export const ZityChefService = {
     }
   },
 
+  /**
+   * Checkout-ийн үнэ, купон, нөөцийг backend дээр баталгаажуулна.
+   *
+   * Production дээр client-ийн тооцоолсон total-д итгэхгүй. Endpoint байхгүй,
+   * эсвэл алдаа өгвөл `env.requireServerCheckoutValidation` true үед захиалга
+   * үүсгэхгүй.
+   */
+  async validateCheckout(input: CheckoutValidationInput): Promise<CheckoutValidationResult> {
+    const localResult: CheckoutValidationResult = {
+      ok: true,
+      message: 'Dev/local тооцооллоор баталгаажлаа.',
+      totals: input.clientTotals,
+      couponCode: input.couponCode,
+      items: input.items,
+    };
+
+    try {
+      const response = await chefRequest<ChefCheckoutValidationPayload>('/store/checkout/validate', {
+        method: 'POST',
+        requireAuth: true,
+        timeoutMs: 10_000,
+        body: {
+          items: input.items.map((item) => ({
+            id: item.id,
+            sku: item.sku,
+            quantity: item.quantity,
+          })),
+          deliveryMode: input.deliveryMode,
+          couponCode: input.couponCode || null,
+          clientTotals: input.clientTotals,
+        },
+      });
+
+      if (response.ok === false) {
+        return {
+          ...localResult,
+          ok: false,
+          message: toText(response.message, 'Захиалгын дүн, купон эсвэл нөөц баталгаажсангүй.'),
+        };
+      }
+
+      const serverItems = Array.isArray(response.items) ? response.items : [];
+      const items =
+        serverItems.length > 0
+          ? input.items.map((item) => {
+              const serverItem = serverItems.find(
+                (candidate) => candidate.id === item.id || candidate.productId === item.id
+              );
+              if (!serverItem) return item;
+
+              const unitPrice = toNumber(
+                serverItem.discountPrice ?? serverItem.unitPrice ?? serverItem.price,
+                item.discountPrice ?? item.price
+              );
+              const stock = toNumber(serverItem.stock, item.stock);
+              const quantity = Math.min(item.quantity, stock);
+
+              return {
+                ...item,
+                name: toText(serverItem.name, item.name),
+                price: unitPrice,
+                discountPrice: undefined,
+                stock,
+                quantity,
+                isUnavailable: serverItem.available === false,
+              };
+            })
+          : input.items;
+
+      return {
+        ok: true,
+        message: toText(response.message, 'Захиалга сервер дээр баталгаажлаа.'),
+        totals: {
+          subtotal: toNumber(response.subtotal, input.clientTotals.subtotal),
+          discountAmount: toNumber(response.discountAmount, input.clientTotals.discountAmount),
+          deliveryFee: toNumber(response.deliveryFee, input.clientTotals.deliveryFee),
+          totalAmount: toNumber(response.totalAmount, input.clientTotals.totalAmount),
+        },
+        couponCode: toText(response.couponCode ?? input.couponCode, input.couponCode ?? '') || undefined,
+        items,
+      };
+    } catch (error) {
+      if (!env.requireServerCheckoutValidation) return localResult;
+      return {
+        ...localResult,
+        ok: false,
+        message: describeError(error),
+      };
+    }
+  },
+
   /** Дэлгүүрийн барааны каталог (нээлттэй) */
   async fetchStoreProducts(signal?: AbortSignal): Promise<SyncResult<Product[]>> {
     try {
@@ -634,7 +778,8 @@ export const ZityChefService = {
    *          нэгтгэхэд давхардлыг таних түлхүүр болно.
    */
   async syncOrder(
-    order: Order
+    order: Order,
+    invoiceId?: string
   ): Promise<{ success: boolean; message: string; chefOrderRef?: string }> {
     let chefOrderRef: string | undefined;
 
@@ -644,12 +789,19 @@ export const ZityChefService = {
         requireAuth: true,
         timeoutMs: 12_000,
         body: {
+          // Chef reads `productId`; sending only `id` had every order rejected
+          // before it reached the catalog. Both are sent so the storefront works
+          // against a backend that has not picked up the alias yet.
           items: order.items.map((item) => ({
+            productId: item.id,
             id: item.id,
             name: item.name,
             quantity: item.quantity,
             price: item.discountPrice ?? item.price,
           })),
+          // The paid invoice this order is settled against. Without it Chef
+          // answers 402 PAYMENT_REQUIRED and no order is ever created.
+          invoiceId,
           totalAmount: order.totalAmount,
           deliveryAddress: [
             order.address.district,
@@ -709,6 +861,142 @@ export const ZityChefService = {
       chefOrderRef,
       message: `Захиалга илгээгдлээ. ${failedCount}/${order.items.length} орц хөргөгчид нэмэгдсэнгүй.`,
     };
+  },
+
+  /** Chef дээр бүртгэгдсэн захиалгыг цуцална */
+  async cancelOrder(order: Order): Promise<{ success: boolean; message: string }> {
+    const ref = order.chefOrderRef ?? (order.isRemote ? order.id : undefined);
+    if (!ref) {
+      return { success: false, message: 'Chef захиалгын дугаар олдсонгүй.' };
+    }
+
+    try {
+      await chefRequest(`/orders/${encodeURIComponent(ref)}/cancel`, {
+        method: 'POST',
+        requireAuth: true,
+        timeoutMs: 10_000,
+        body: { reason: 'Customer cancelled from Zity Delguur' },
+      });
+      return { success: true, message: `${order.id} захиалга Chef дээр цуцлагдлаа.` };
+    } catch (error) {
+      return { success: false, message: describeError(error) };
+    }
+  },
+
+  /**
+   * Төлбөрийн нэхэмжлэл үүсгэнэ (`POST /api/payments/qpay/create`).
+   *
+   * Chef дээр захиалга үүсгэхийн тулд төлөгдсөн нэхэмжлэл заавал хэрэгтэй:
+   * `POST /api/orders` нь `invoiceId`-г шаардаж, түүнийг нэг захиалгад нэг удаа
+   * зарцуулдаг. Өмнө нь Delguur нэхэмжлэл огт үүсгэдэггүй байсан тул захиалга
+   * бүр 402 PAYMENT_REQUIRED болж, зөвхөн хэрэглэгчийн browser дотор үлддэг
+   * байв.
+   */
+  async createPaymentInvoice(input: {
+    amount: number;
+    orderRef?: string;
+    signal?: AbortSignal;
+  }): Promise<{
+    success: boolean;
+    message: string;
+    invoiceId?: string;
+    qrImage?: string;
+    qrText?: string;
+    urls?: Array<{ name?: string; link?: string; logo?: string }>;
+    simulated?: boolean;
+  }> {
+    try {
+      const response = await chefRequest<{
+        invoiceId?: string;
+        qrImage?: string;
+        qrText?: string;
+        urls?: Array<{ name?: string; link?: string; logo?: string }>;
+        simulated?: boolean;
+      }>('/payments/qpay/create', {
+        method: 'POST',
+        requireAuth: true,
+        timeoutMs: 15_000,
+        signal: input.signal,
+        body: { amount: Math.round(input.amount), orderRef: input.orderRef },
+      });
+
+      if (!response?.invoiceId) {
+        return { success: false, message: 'Төлбөрийн нэхэмжлэл үүсгэж чадсангүй.' };
+      }
+      return {
+        success: true,
+        message: 'Нэхэмжлэл үүслээ.',
+        invoiceId: response.invoiceId,
+        qrImage: response.qrImage,
+        qrText: response.qrText,
+        urls: response.urls ?? [],
+        simulated: response.simulated === true,
+      };
+    } catch (error) {
+      return { success: false, message: describeError(error) };
+    }
+  },
+
+  /** Нэхэмжлэл төлөгдсөн эсэхийг backend-ээр дамжуулан QPay-гээс шалгана. */
+  async checkPayment(
+    invoiceId: string,
+    signal?: AbortSignal
+  ): Promise<{ paid: boolean; message: string }> {
+    try {
+      const response = await chefRequest<{ paid?: boolean; status?: string }>(
+        '/payments/qpay/check',
+        {
+          method: 'POST',
+          requireAuth: true,
+          timeoutMs: 12_000,
+          signal,
+          body: { invoiceId },
+        }
+      );
+      return { paid: response?.paid === true, message: response?.status || '' };
+    } catch (error) {
+      return { paid: false, message: describeError(error) };
+    }
+  },
+
+  /** Хэрэглэгчийн Zity Points үлдэгдлийг Chef backend-ээс уншина */
+  async fetchLoyaltyPoints(signal?: AbortSignal): Promise<{ success: boolean; points: number; message: string }> {
+    try {
+      const response = await chefRequest<ChefPointsPayload>('/loyalty/points', {
+        requireAuth: true,
+        signal,
+      });
+      return {
+        success: true,
+        points: Math.round(toNumber(response.balance ?? response.points, 0)),
+        message: 'Zity Points шинэчлэгдлээ.',
+      };
+    } catch (error) {
+      return { success: false, points: 0, message: describeError(error) };
+    }
+  },
+
+  /** Захиалгаас үүсэх Zity Points-ыг backend дээр бүртгэнэ */
+  async awardLoyaltyPoints(order: Order): Promise<{ success: boolean; points: number; message: string }> {
+    try {
+      const response = await chefRequest<ChefPointsPayload>('/loyalty/points', {
+        method: 'POST',
+        requireAuth: true,
+        timeoutMs: 10_000,
+        body: {
+          orderId: order.id,
+          chefOrderRef: order.chefOrderRef,
+          amount: order.totalAmount,
+        },
+      });
+      return {
+        success: true,
+        points: Math.round(toNumber(response.balance ?? response.points, 0)),
+        message: `${Math.round(toNumber(response.awarded, 0))} Zity Points нэмэгдлээ.`,
+      };
+    } catch (error) {
+      return { success: false, points: 0, message: describeError(error) };
+    }
   },
 
   /** Хөргөгчийн орцын тоо ширхгийг өөрчилнө */

@@ -43,9 +43,6 @@ const MAX_STORED_ORDERS = 50;
 
 const STATUS_ORDER: OrderStatus[] = ['pending', 'odoo_synced', 'packing', 'shipping', 'delivered'];
 
-/** Захиалгын дүнгийн 1%-ийг Zity Point болгож олгоно */
-const POINTS_RATE = 0.01;
-
 export interface CreateOrderInput {
   items: CartItem[];
   deliveryMode: DeliveryMode;
@@ -57,6 +54,13 @@ export interface CreateOrderInput {
   deliveryFee: number;
   totalAmount: number;
   couponCode?: string;
+  /**
+   * The paid invoice this order settles against, from
+   * `ZityChefService.createPaymentInvoice`. Chef refuses to create an order
+   * without one (402 PAYMENT_REQUIRED), so a cash-on-delivery order — which has
+   * no invoice — is local-only by design and syncs nothing.
+   */
+  invoiceId?: string;
 }
 
 interface OrderState {
@@ -69,7 +73,7 @@ interface OrderState {
   createOrder: (input: CreateOrderInput) => Promise<Order>;
   getOrderById: (id: string) => Order | undefined;
   updateOrderStatus: (id: string, status: OrderStatus) => void;
-  cancelOrder: (id: string) => { ok: boolean; message: string };
+  cancelOrder: (id: string) => Promise<{ ok: boolean; message: string }>;
   /** Синк амжилтгүй болсон захиалгыг дахин илгээх */
   retrySync: (id: string) => Promise<void>;
   /** Chef DB-ээс захиалгуудыг татаж локалтай нэгтгэнэ */
@@ -101,6 +105,17 @@ let orderSequence = 0;
  * Одоо гурван бүрэлдэхүүн: цагийн тамга (өдөр хооронд), дараалал (нэг сессийн
  * дотор баталгаатай), санамсаргүй хэсэг (олон таб/төхөөрөмж хооронд).
  */
+/** `Promise.allSettled` for a single promise, without the array ceremony. */
+async function settle<T>(
+  promise: Promise<T>
+): Promise<{ status: 'fulfilled'; value: T } | { status: 'rejected'; reason: unknown }> {
+  try {
+    return { status: 'fulfilled', value: await promise };
+  } catch (reason) {
+    return { status: 'rejected', reason };
+  }
+}
+
 export function createOrderId(): string {
   const now = new Date();
   const stamp = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}${String(
@@ -153,6 +168,23 @@ export const useOrderStore = create<OrderState>()(
         set({ isCreating: true });
 
         const account = useAuthStore.getState().account;
+        const validation = await ZityChefService.validateCheckout({
+          items: input.items,
+          deliveryMode: input.deliveryMode,
+          couponCode: input.couponCode,
+          clientTotals: {
+            subtotal: input.subtotal,
+            discountAmount: input.discountAmount,
+            deliveryFee: input.deliveryFee,
+            totalAmount: input.totalAmount,
+          },
+        });
+
+        if (!validation.ok) {
+          set({ isCreating: false });
+          throw new Error(validation.message);
+        }
+
         const orderId = createOrderId();
 
         const newOrder: Order = {
@@ -160,18 +192,18 @@ export const useOrderStore = create<OrderState>()(
           odooOrderRef: '—',
           createdAt: new Date().toISOString(),
           userId: account?.id ?? null,
-          items: input.items,
+          items: validation.items,
           deliveryMode: input.deliveryMode,
           address: input.address,
           pickupTime: input.pickupTime || undefined,
           paymentMethod: input.paymentMethod,
           // Бэлнээр төлөх захиалга хүргэгдэх хүртэл төлөгдөөгүй хэвээр
           paymentStatus: input.paymentMethod === 'cod' ? 'unpaid' : 'paid',
-          subtotal: input.subtotal,
-          discountAmount: input.discountAmount,
-          deliveryFee: input.deliveryFee,
-          totalAmount: input.totalAmount,
-          couponCode: input.couponCode,
+          subtotal: validation.totals.subtotal,
+          discountAmount: validation.totals.discountAmount,
+          deliveryFee: validation.totals.deliveryFee,
+          totalAmount: validation.totals.totalAmount,
+          couponCode: validation.couponCode,
           status: 'pending',
           estimatedDeliveryTime: input.deliveryMode === 'delivery' ? '30-45 минут' : '15-20 минут',
           odooSync: { status: 'pending' },
@@ -180,11 +212,24 @@ export const useOrderStore = create<OrderState>()(
 
         set((state) => ({ orders: trimOrders([newOrder, ...state.orders]) }));
 
-        // Odoo болон Chef рүү зэрэг синк — аль нэг нь унасан ч нөгөө нь үргэлжилнэ
-        const [odooResult, chefResult] = await Promise.allSettled([
-          odooService.pushOrderToOdoo(newOrder),
-          ZityChefService.syncOrder(newOrder),
-        ]);
+        // Chef эхлээд: Odoo bridge нь Chef-ийн захиалгын дугаараар хайдаг тул
+        // тэр дугаар гарч ирэхээс өмнө Odoo руу хандах утгагүй. Өмнө нь хоёулаа
+        // зэрэг явдаг байсан бөгөөд Odoo дуудлага Delguur-ийн локал id-г
+        // илгээдэг байсан тул үргэлж 404 өгдөг байв.
+        const chefResult = await settle(ZityChefService.syncOrder(newOrder, input.invoiceId));
+
+        const syncedChefRef =
+          chefResult.status === 'fulfilled' && chefResult.value.success
+            ? chefResult.value.chefOrderRef
+            : undefined;
+
+        // Chef захиалгыг үүсмэгц Odoo руу өөрөө синк хийдэг (ODOO_AUTO_SYNC_ORDERS).
+        // Энэ дуудлага түүнийг давхардуулахгүй — bridge нь давхардлыг хамгаалж,
+        // аль хэдийн үүссэн бол тухайн дугаарыг нь буцаана. Ингэснээр Delguur
+        // Odoo-гийн дугаарыг хүлээхгүйгээр шууд авна.
+        const odooResult = syncedChefRef
+          ? await settle(odooService.pushOrderToOdoo({ ...newOrder, chefOrderRef: syncedChefRef }))
+          : ({ status: 'rejected', reason: new Error('Chef sync failed') } as const);
 
         const odooSync: Order['odooSync'] =
           odooResult.status === 'fulfilled' && odooResult.value.success
@@ -227,6 +272,10 @@ export const useOrderStore = create<OrderState>()(
               ? {
                   ...order,
                   odooOrderRef,
+                  odooOrderId:
+                    odooResult.status === 'fulfilled' && odooResult.value.success
+                      ? odooResult.value.odooOrderId
+                      : order.odooOrderId,
                   chefOrderRef,
                   odooSync,
                   chefSync,
@@ -236,9 +285,15 @@ export const useOrderStore = create<OrderState>()(
           ),
         }));
 
-        // Zity Point олгоно (зөвхөн нэвтэрсэн хэрэглэгчид)
-        if (account) {
-          useAuthStore.getState().addPoints(Math.round(input.totalAmount * POINTS_RATE));
+        const createdOrder = get().getOrderById(orderId) ?? newOrder;
+
+        // Zity Points-ыг backend дээр бүртгэнэ. Алдаа гарвал захиалга амжилтгүй
+        // болохгүй, харин дараагийн profile refresh дээр backend balance дахин уншигдана.
+        if (account && createdOrder.chefSync.status === 'success') {
+          const pointsResult = await ZityChefService.awardLoyaltyPoints(createdOrder);
+          if (pointsResult.success) {
+            useAuthStore.getState().setPoints(pointsResult.points);
+          }
         }
 
         return get().getOrderById(orderId) ?? newOrder;
@@ -262,15 +317,9 @@ export const useOrderStore = create<OrderState>()(
         }));
       },
 
-      cancelOrder: (id) => {
+      cancelOrder: async (id) => {
         const order = get().getOrderById(id);
         if (!order) return { ok: false, message: 'Захиалга олдсонгүй.' };
-
-        // Chef дээр үүссэн захиалгыг Delguur-ээс цуцлах API байхгүй —
-        // локал төлвийг л өөрчилвөл хоёр систем зөрнө
-        if (order.isRemote) {
-          return { ok: false, message: 'Энэ захиалгыг Zity Chef аппаас цуцална уу.' };
-        }
 
         if (order.status === 'delivered') {
           return { ok: false, message: 'Хүргэгдсэн захиалгыг цуцлах боломжгүй.' };
@@ -282,11 +331,17 @@ export const useOrderStore = create<OrderState>()(
           return { ok: false, message: 'Хүргэлтэд гарсан захиалгыг цуцлах боломжгүй. Оператортой холбогдоно уу.' };
         }
 
+        if (order.chefOrderRef || order.isRemote) {
+          const result = await ZityChefService.cancelOrder(order);
+          if (!result.success) return { ok: false, message: result.message };
+        }
+
         set((state) => ({
           orders: state.orders.map((item) =>
             item.id === id ? { ...item, status: 'cancelled' as OrderStatus } : item
           ),
         }));
+        void useAuthStore.getState().refreshPoints();
         return { ok: true, message: `${id} захиалга цуцлагдлаа.` };
       },
 
@@ -320,6 +375,7 @@ export const useOrderStore = create<OrderState>()(
                     return {
                       ...item,
                       odooOrderRef: result.odooOrderRef,
+                      odooOrderId: result.odooOrderId ?? item.odooOrderId,
                       odooSync: {
                         status: 'success' as const,
                         message: `Odoo sale.order үүслээ: ${result.odooOrderRef}`,
@@ -433,8 +489,23 @@ export const useOrderStore = create<OrderState>()(
        * `createdAt`-аас тооцдог тул reload хийсэн ч зөв үргэлжилнэ.
        */
       startTracking: () => {
-        // Production дээр захиалгын төлвийг зөвхөн Chef DB шийднэ
-        if (!isDemoMode()) return () => undefined;
+        // Production дээр захиалгын төлвийг зөвхөн Chef DB шийднэ.
+        // Идэвхтэй захиалга байвал тогтмол дахин татаж, операторын өөрчилсөн
+        // төлвийг хэрэглэгчийн апп дээр автоматаар дагуулна.
+        if (!isDemoMode()) {
+          const sync = () => {
+            const hasActiveOrder = get().orders.some(
+              (order) => order.status !== 'delivered' && order.status !== 'cancelled'
+            );
+            if (hasActiveOrder && useAuthStore.getState().account) {
+              void get().syncFromChef({ force: true });
+            }
+          };
+
+          sync();
+          const intervalId = setInterval(sync, CHEF_ORDERS_FRESH_MS);
+          return () => clearInterval(intervalId);
+        }
 
         const tick = () => {
           const now = Date.now();

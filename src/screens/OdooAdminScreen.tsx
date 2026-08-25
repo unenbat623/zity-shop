@@ -6,6 +6,7 @@ import {
   CheckCircle2,
   ChefHat,
   Database,
+  ExternalLink,
   Info,
   Link as LinkIcon,
   Loader2,
@@ -39,8 +40,28 @@ const LOW_STOCK_THRESHOLD = 20;
 export function OdooAdminScreen() {
   const showToast = useToastStore((state) => state.show);
 
-  const { config, logs, mode, isSyncing, isTesting, lastResult, testConnection, triggerSync, updateConfig } =
-    useOdooStore();
+  const {
+    config,
+    logs,
+    mode,
+    isSyncing,
+    isRetryingFailed,
+    isSyncingStatuses,
+    isCreatingInvoices,
+    isReconciling,
+    isTesting,
+    lastResult,
+    reconciliation,
+    testConnection,
+    triggerSync,
+    retryFailedOrders,
+    retryFailedOdooOrders,
+    syncOrderStatuses,
+    createMissingInvoices,
+    loadPersistentLogs,
+    reconcileOrders,
+    updateConfig,
+  } = useOdooStore();
   const orders = useOrderStore((state) => state.orders);
   const account = useAuthStore((state) => state.account);
   const profile = useUserProfile();
@@ -51,6 +72,7 @@ export function OdooAdminScreen() {
   const [editUrl, setEditUrl] = useState(config.url);
   const [editDb, setEditDb] = useState(config.db);
   const [editUsername, setEditUsername] = useState(config.username);
+  const [showLowStockOnly, setShowLowStockOnly] = useState(false);
 
   const [dashboard, setDashboard] = useState<ChefDashboard | null>(null);
   const [isLoadingDashboard, setIsLoadingDashboard] = useState(false);
@@ -118,6 +140,16 @@ export function OdooAdminScreen() {
   const failedSyncCount = orders.filter(
     (order) => order.odooSync.status === 'failed' || order.chefSync.status === 'failed'
   ).length;
+  const failedOdooCount = orders.filter((order) => order.odooSync.status === 'failed').length;
+  const missingInvoiceCount = orders.filter(
+    (order) =>
+      order.odooSync.status === 'success' &&
+      !order.odooInvoiceRef &&
+      (order.paymentStatus === 'paid' || order.status === 'delivered')
+  ).length;
+  const visibleProducts = showLowStockOnly
+    ? products.filter((product) => product.stock <= LOW_STOCK_THRESHOLD)
+    : products;
 
   const handleTestConnection = async () => {
     const success = await testConnection();
@@ -130,6 +162,42 @@ export function OdooAdminScreen() {
   const handleSync = async () => {
     await triggerSync();
     showToast('Синхрончлол дууслаа.', 'success');
+  };
+
+  const handleRetryFailed = async () => {
+    const fixed = await retryFailedOrders();
+    showToast(
+      fixed > 0 ? `${fixed} захиалга дахин синк хийгдлээ.` : 'Амжилттай болсон шинэ retry алга.',
+      fixed > 0 ? 'success' : 'warning'
+    );
+  };
+
+  const handleRetryOdooOnly = async () => {
+    const fixed = await retryFailedOdooOrders();
+    showToast(
+      fixed > 0 ? `${fixed} Odoo захиалга дахин синк хийгдлээ.` : 'Odoo retry хийх шинэ захиалга алга.',
+      fixed > 0 ? 'success' : 'warning'
+    );
+  };
+
+  const handleStatusSync = async () => {
+    const updated = await syncOrderStatuses();
+    showToast(`${updated} захиалгын Odoo төлөв шалгагдлаа.`, updated > 0 ? 'success' : 'info');
+  };
+
+  const handleCreateInvoices = async () => {
+    const created = await createMissingInvoices();
+    showToast(`${created} Odoo invoice үүслээ.`, created > 0 ? 'success' : 'info');
+  };
+
+  const handleLoadLogs = async () => {
+    await loadPersistentLogs();
+    showToast('Odoo log шинэчлэгдлээ.', 'info');
+  };
+
+  const handleReconcile = async () => {
+    await reconcileOrders();
+    showToast('Odoo тулгалт дууслаа.', 'info');
   };
 
   const handleSaveConfig = () => {
@@ -166,6 +234,30 @@ export function OdooAdminScreen() {
             <button onClick={() => void handleSync()} disabled={isSyncing} className="zity-btn-primary px-4 py-2.5 text-xs">
               <RefreshCw className={`h-4 w-4 ${isSyncing ? 'animate-spin' : ''}`} />
               {isSyncing ? 'Синк хийж байна...' : 'Синк хийх'}
+            </button>
+            <button
+              onClick={() => void handleRetryFailed()}
+              disabled={isRetryingFailed || failedSyncCount === 0}
+              className="zity-btn-secondary px-4 py-2.5 text-xs"
+            >
+              {isRetryingFailed ? (
+                <Loader2 className="h-4 w-4 animate-spin text-emerald-500" />
+              ) : (
+                <RefreshCw className="h-4 w-4 text-emerald-500" />
+              )}
+              Алдааг дахин илгээх
+            </button>
+            <button
+              onClick={() => void handleStatusSync()}
+              disabled={isSyncingStatuses}
+              className="zity-btn-secondary px-4 py-2.5 text-xs"
+            >
+              {isSyncingStatuses ? (
+                <Loader2 className="h-4 w-4 animate-spin text-emerald-500" />
+              ) : (
+                <Activity className="h-4 w-4 text-emerald-500" />
+              )}
+              Төлөв sync
             </button>
             <button
               onClick={() => void handleTestConnection()}
@@ -225,7 +317,7 @@ export function OdooAdminScreen() {
               label: 'Бага нөөц',
               value: formatNumber(lowStockCount),
               icon: AlertTriangle,
-              hint: `≤ ${LOW_STOCK_THRESHOLD}`,
+              hint: mode === 'bridge' ? 'Odoo stock' : `≤ ${LOW_STOCK_THRESHOLD}`,
             },
           ].map(({ label, value, icon: Icon, hint }) => (
             <div key={label} className="zity-card p-4">
@@ -240,10 +332,83 @@ export function OdooAdminScreen() {
         </div>
 
         {failedSyncCount > 0 && (
-          <div className="flex items-center gap-2 rounded-2xl border border-red-500/30 bg-red-500/10 p-3 text-[11px] font-bold text-red-500">
-            <XCircle className="h-4 w-4 shrink-0" />
-            {failedSyncCount} захиалгын синк амжилтгүй болсон байна. Захиалгын дэлгэрэнгүй хэсгээс дахин
-            илгээнэ үү.
+          <div className="flex flex-col gap-2 rounded-2xl border border-red-500/30 bg-red-500/10 p-3 text-[11px] font-bold text-red-500 sm:flex-row sm:items-center sm:justify-between">
+            <span className="flex items-center gap-2">
+              <XCircle className="h-4 w-4 shrink-0" />
+              {failedSyncCount} захиалгын синк амжилтгүй байна
+              {failedOdooCount > 0 ? ` · Odoo: ${failedOdooCount}` : ''}.
+            </span>
+            <button
+              onClick={() => void handleRetryFailed()}
+              disabled={isRetryingFailed}
+              className="rounded-xl border border-red-500/20 bg-surface px-3 py-2 text-[11px] font-extrabold text-red-500 transition-colors hover:bg-red-500/10 disabled:opacity-60"
+            >
+              {isRetryingFailed ? 'Илгээж байна...' : 'Бүгдийг дахин илгээх'}
+            </button>
+            {failedOdooCount > 0 && (
+              <button
+                onClick={() => void handleRetryOdooOnly()}
+                disabled={isRetryingFailed}
+                className="rounded-xl border border-red-500/20 bg-surface px-3 py-2 text-[11px] font-extrabold text-red-500 transition-colors hover:bg-red-500/10 disabled:opacity-60"
+              >
+                Зөвхөн Odoo retry
+              </button>
+            )}
+          </div>
+        )}
+
+        <div className="grid grid-cols-1 gap-3 lg:grid-cols-3">
+          <button
+            onClick={() => void handleCreateInvoices()}
+            disabled={isCreatingInvoices || missingInvoiceCount === 0}
+            className="zity-card flex items-center justify-between p-4 text-left transition-colors hover:border-emerald-500/30 disabled:opacity-60"
+          >
+            <span>
+              <span className="block text-xs font-extrabold text-text-main">Invoice үүсгэх</span>
+              <span className="text-[11px] text-text-muted">{missingInvoiceCount} захиалга хүлээгдэж байна</span>
+            </span>
+            {isCreatingInvoices ? <Loader2 className="h-4 w-4 animate-spin text-emerald-500" /> : <Database className="h-4 w-4 text-emerald-500" />}
+          </button>
+          <button
+            onClick={() => void handleLoadLogs()}
+            className="zity-card flex items-center justify-between p-4 text-left transition-colors hover:border-emerald-500/30"
+          >
+            <span>
+              <span className="block text-xs font-extrabold text-text-main">Backend log татах</span>
+              <span className="text-[11px] text-text-muted">Persistent sync history</span>
+            </span>
+            <Activity className="h-4 w-4 text-emerald-500" />
+          </button>
+          <button
+            onClick={() => void handleReconcile()}
+            disabled={isReconciling}
+            className="zity-card flex items-center justify-between p-4 text-left transition-colors hover:border-emerald-500/30 disabled:opacity-60"
+          >
+            <span>
+              <span className="block text-xs font-extrabold text-text-main">Odoo тулгалт</span>
+              <span className="text-[11px] text-text-muted">Delguur/Chef vs sale.order</span>
+            </span>
+            {isReconciling ? <Loader2 className="h-4 w-4 animate-spin text-emerald-500" /> : <ShieldCheck className="h-4 w-4 text-emerald-500" />}
+          </button>
+        </div>
+
+        {reconciliation && (
+          <div className="rounded-2xl border border-border bg-surface p-3 text-[11px] text-text-muted">
+            <p className="mb-2 font-bold text-text-main">Odoo тулгалтын дүн</p>
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
+              {[
+                ['Шалгасан', reconciliation.checkedOrders],
+                ['Odoo-д алга', reconciliation.missingInOdoo],
+                ['Delguur-т алга', reconciliation.missingInDelguur],
+                ['Дүн зөрсөн', reconciliation.amountMismatches],
+                ['Төлөв зөрсөн', reconciliation.statusMismatches],
+              ].map(([label, value]) => (
+                <div key={label} className="rounded-xl border border-border bg-surface-hover p-2">
+                  <p className="text-[10px] font-bold text-text-muted">{label}</p>
+                  <p className="text-lg font-black text-text-main">{value}</p>
+                </div>
+              ))}
+            </div>
           </div>
         )}
 
@@ -307,8 +472,8 @@ export function OdooAdminScreen() {
                       Odoo руу browser-оос шууд хандах боломжгүй (CORS + нууц түлхүүр ил гарна). Backend дээр{' '}
                       <span className="font-mono font-bold">/api/odoo/status</span>,{' '}
                       <span className="font-mono font-bold">/api/odoo/products</span>,{' '}
-                      <span className="font-mono font-bold">/api/odoo/orders</span> proxy нэмэхэд энэ хэсэг
-                      автоматаар live болно.
+                      <span className="font-mono font-bold">/api/odoo/orders</span> proxy ажиллахад үнэ,
+                      нөөц, sale.order sync автоматаар live болно.
                     </span>
                   </div>
                 )}
@@ -331,13 +496,13 @@ export function OdooAdminScreen() {
                 </h3>
 
                 {[
-                  { label: 'Odoo URL', value: editUrl, setter: setEditUrl, placeholder: 'https://odoo.zity.mn' },
-                  { label: 'Датабэйс нэр', value: editDb, setter: setEditDb, placeholder: 'zity_delguur_db' },
+                  { label: 'Odoo URL', value: editUrl, setter: setEditUrl, placeholder: 'https://your-odoo-host.example.com' },
+                  { label: 'Датабэйс нэр', value: editDb, setter: setEditDb, placeholder: 'your_odoo_database' },
                   {
                     label: 'Admin хэрэглэгч',
                     value: editUsername,
                     setter: setEditUsername,
-                    placeholder: 'api_admin@zity.mn',
+                    placeholder: 'api-user@example.com',
                   },
                 ].map(({ label, value, setter, placeholder }) => (
                   <div key={label}>
@@ -507,12 +672,19 @@ SMTP_PASSWORD=<app password>`}
                   <h3 className="flex items-center gap-2 text-xs font-extrabold text-text-main">
                     <Package className="h-4 w-4 text-emerald-500" /> Бараа, нөөц
                   </h3>
-                  <span className="text-[10px] font-bold text-text-muted">
-                    {isLoadingProducts ? 'Уншиж байна...' : `${products.length} бараа`}
-                  </span>
+                  <button
+                    onClick={() => setShowLowStockOnly((value) => !value)}
+                    className="rounded-full border border-border bg-surface-hover px-2 py-1 text-[10px] font-bold text-text-muted"
+                  >
+                    {isLoadingProducts
+                      ? 'Уншиж байна...'
+                      : showLowStockOnly
+                        ? `${visibleProducts.length} бага нөөц`
+                        : `${products.length} бараа`}
+                  </button>
                 </div>
                 <div className="max-h-[420px] overflow-y-auto">
-                  {products.map((product) => (
+                  {visibleProducts.map((product) => (
                     <div
                       key={product.id}
                       className="flex items-center gap-3 border-b border-border p-3 last:border-0"
@@ -569,8 +741,21 @@ SMTP_PASSWORD=<app password>`}
                             <p className="truncate text-xs font-extrabold text-text-main">{order.id}</p>
                             <p className="truncate text-[10px] text-text-muted">
                               {order.odooOrderRef} · {order.items.length} бараа
+                              {order.odooInvoiceRef ? ` · ${order.odooInvoiceRef}` : ''}
                             </p>
                           </div>
+                          {order.odooOrderId && mode === 'bridge' && (
+                            <a
+                              href={`${config.url}/web#id=${order.odooOrderId}&model=sale.order&view_type=form`}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="shrink-0 rounded-lg border border-border bg-surface-hover p-2 text-text-muted transition-colors hover:text-emerald-600"
+                              aria-label="Odoo sale.order нээх"
+                              onClick={(event) => event.stopPropagation()}
+                            >
+                              <ExternalLink className="h-3.5 w-3.5" />
+                            </a>
+                          )}
                           <span className="shrink-0 rounded-full border border-emerald-500/20 bg-emerald-500/10 px-2 py-1 text-[10px] font-extrabold text-emerald-600">
                             {order.status}
                           </span>
