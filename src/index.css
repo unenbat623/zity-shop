@@ -35,15 +35,18 @@
   --shadow-card: var(--zity-shadow-card);
 
   --radius-card: 1.25rem;
-  --radius-panel: 1.5rem;
 }
 
 @layer base {
   /* Light theme (default) */
   :root {
-    --zity-primary: #10b981;
-    --zity-primary-hover: #059669;
-    --zity-primary-light: rgb(16 185 129 / 0.1);
+    /* Emerald-700, not the lighter emerald-600: this is also the fill behind
+       white button/badge text, and only #047857 clears WCAG AA normal-text
+       contrast (5.48:1) — emerald-600 sits at 3.77:1. Matches zity-chef's
+       --color-accent so both apps share one exact brand green. */
+    --zity-primary: #047857;
+    --zity-primary-hover: #065f46;
+    --zity-primary-light: rgb(4 120 87 / 0.1);
     --zity-accent: #6366f1;
 
     --zity-background: #f6f8fa;
@@ -53,7 +56,7 @@
 
     --zity-text-main: #0f172a;
     --zity-text-muted: #64748b;
-    --zity-text-subtle: #94a3b8;
+    --zity-text-subtle: #6b7280;
 
     --zity-border: #e2e8f0;
     --zity-border-strong: #cbd5e1;
@@ -63,7 +66,7 @@
     --zity-danger: #ef4444;
     --zity-info: #3b82f6;
 
-    --zity-shadow-primary: 0 4px 14px 0 rgb(16 185 129 / 0.25);
+    --zity-shadow-primary: 0 4px 14px 0 rgb(4 120 87 / 0.25);
     --zity-shadow-card: 0 1px 2px 0 rgb(15 23 42 / 0.06), 0 1px 3px 0 rgb(15 23 42 / 0.04);
 
     /* Brand gradient — Chef болон Delguur талд ижил хэрэглэгдэнэ */
@@ -205,7 +208,7 @@
   .zity-card {
     background-color: var(--zity-surface);
     border: 1px solid var(--zity-border);
-    border-radius: var(--radius-panel);
+    border-radius: var(--radius-card);
     box-shadow: var(--zity-shadow-card);
   }
 

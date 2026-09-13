@@ -98,7 +98,7 @@ export function OrderDetailScreen() {
     >
       <div className="space-y-4">
         {/* Odoo reference */}
-        <section className="zity-brand-surface rounded-3xl p-4 shadow-xl">
+        <section className="zity-brand-surface rounded-card p-4 shadow-xl">
           <div className="mb-2 flex items-center justify-between gap-2">
             <span className="flex items-center gap-2">
               <Database className="h-4 w-4 text-emerald-300" />
@@ -198,7 +198,7 @@ export function OrderDetailScreen() {
         )}
 
         {order.status === 'cancelled' && (
-          <section className="flex items-center gap-2 rounded-3xl border border-red-500/20 bg-red-500/10 p-4 text-xs font-bold text-red-500">
+          <section className="flex items-center gap-2 rounded-card border border-red-500/20 bg-red-500/10 p-4 text-xs font-bold text-red-500">
             <Ban className="h-4 w-4 shrink-0" /> Энэ захиалга цуцлагдсан байна.
           </section>
         )}

@@ -16,7 +16,11 @@ export function ProductCard({ product, onClick }: ProductCardProps) {
   const [imageFailed, setImageFailed] = useState(false);
 
   const quantity = useCartStore((state) => state.getItemQuantity(product.id));
-  const { addItem, decreaseQuantity } = useCartStore();
+  // Selected individually, not `useCartStore()` — that subscribes to the
+  // whole store, so every product card in the grid re-rendered on any cart
+  // change anywhere, not just its own quantity.
+  const addItem = useCartStore((state) => state.addItem);
+  const decreaseQuantity = useCartStore((state) => state.decreaseQuantity);
   const showToast = useToastStore((state) => state.show);
 
   const isOutOfStock = product.stock <= 0;

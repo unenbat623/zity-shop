@@ -35,7 +35,7 @@ export function Header({ showSearch = true, onOpenMenu, title }: HeaderProps) {
             {/* Хажуугийн цэс — зөвхөн мобайл/таблет */}
             <button
               onClick={onOpenMenu}
-              className="-ml-1 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-text-muted transition-colors hover:bg-surface-hover hover:text-text-main lg:hidden"
+              className="-ml-1 flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-text-muted transition-colors hover:bg-surface-hover hover:text-text-main lg:hidden"
               aria-label="Цэс нээх"
             >
               <Menu className="h-5 w-5" />
@@ -65,7 +65,7 @@ export function Header({ showSearch = true, onOpenMenu, title }: HeaderProps) {
           <div className="flex shrink-0 items-center gap-2">
             <button
               onClick={toggleTheme}
-              className="flex h-9 w-9 items-center justify-center rounded-full border border-border bg-surface-hover text-text-main transition-colors hover:bg-border"
+              className="flex h-10 w-10 items-center justify-center rounded-full border border-border bg-surface-hover text-text-main transition-colors hover:bg-border"
               aria-label={isDark ? 'Гэрэлтэй горим руу шилжих' : 'Харанхуй горим руу шилжих'}
               title={isDark ? 'Гэрэлтэй горим' : 'Харанхуй горим'}
             >
@@ -74,7 +74,7 @@ export function Header({ showSearch = true, onOpenMenu, title }: HeaderProps) {
 
             <button
               onClick={() => navigate(account ? '/profile' : '/login')}
-              className="hidden h-9 items-center gap-2 rounded-full border border-border bg-surface-hover px-2 text-text-main transition-colors hover:bg-border sm:flex"
+              className="hidden h-10 items-center gap-2 rounded-full border border-border bg-surface-hover px-2 text-text-main transition-colors hover:bg-border sm:flex"
               title={account ? account.name : 'Нэвтрэх / бүртгүүлэх'}
             >
               {account ? (
@@ -103,7 +103,7 @@ export function Header({ showSearch = true, onOpenMenu, title }: HeaderProps) {
 
             <button
               onClick={() => navigate('/cart')}
-              className="relative flex h-9 w-9 items-center justify-center rounded-full bg-emerald-600 text-white shadow-md shadow-emerald-600/20 transition-transform active:scale-95"
+              className="relative flex h-10 w-10 items-center justify-center rounded-full bg-emerald-600 text-white shadow-md shadow-emerald-600/20 transition-transform active:scale-95"
               aria-label={`Сагс${totalItems > 0 ? ` (${totalItems} бараа)` : ''}`}
             >
               <ShoppingCart className="h-4 w-4" />

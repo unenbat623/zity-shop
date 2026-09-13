@@ -59,6 +59,18 @@ function connectionFrom(isLive: boolean, error: string | null): ChefConnectionSt
   };
 }
 
+// A second caller arriving while a load is already in flight used to just
+// return (the `isLoading*` flag was only ever a "don't re-fetch" guard, not
+// something to await), so `await get().loadProducts()` from loadRecipeKits/
+// loadStorefront resolved immediately instead of waiting for the real fetch —
+// loadRecipeKits would then price kits from whatever `products` happened to
+// be at that instant (the initial mock catalog) and cache that for 60s.
+// Tracking the in-flight promise itself lets every caller await the same
+// completion instead of a no-op.
+let productsPromise: Promise<void> | null = null;
+let kitsPromise: Promise<void> | null = null;
+let fridgePromise: Promise<void> | null = null;
+
 export const useCatalogStore = create<CatalogState>((set, get) => ({
   products: MOCK_PRODUCTS,
   recipeKits: RECIPE_BUNDLES,
@@ -81,56 +93,80 @@ export const useCatalogStore = create<CatalogState>((set, get) => ({
 
   loadProducts: async (options) => {
     const state = get();
-    if (state.isLoadingProducts || isFresh(state.productsFetchedAt, options?.force)) return;
+    if (isFresh(state.productsFetchedAt, options?.force)) return;
+    if (productsPromise) return productsPromise;
 
-    set({ isLoadingProducts: true, connection: { ...state.connection, status: 'checking' } });
-    const result = await ZityChefService.fetchStoreProducts();
+    productsPromise = (async () => {
+      set({ isLoadingProducts: true, connection: { ...get().connection, status: 'checking' } });
+      const result = await ZityChefService.fetchStoreProducts();
 
-    set({
-      products: result.data,
-      isLoadingProducts: false,
-      productsFetchedAt: Date.now(),
-      connection: connectionFrom(result.isLive, result.error),
-      lastError: result.error,
-    });
+      set({
+        products: result.data,
+        isLoadingProducts: false,
+        productsFetchedAt: Date.now(),
+        connection: connectionFrom(result.isLive, result.error),
+        lastError: result.error,
+      });
+    })();
+    try {
+      await productsPromise;
+    } finally {
+      productsPromise = null;
+    }
   },
 
   loadRecipeKits: async (options) => {
     const state = get();
-    if (state.isLoadingKits || isFresh(state.kitsFetchedAt, options?.force)) return;
+    if (isFresh(state.kitsFetchedAt, options?.force)) return;
+    if (kitsPromise) return kitsPromise;
 
-    set({ isLoadingKits: true });
+    kitsPromise = (async () => {
+      set({ isLoadingKits: true });
 
-    // Chef-ийн жор үнэ агуулдаггүй тул багцын үнийг каталогийн бараагаар тооцно.
-    // Каталог хараахан ачаалагдаагүй бол эхлээд түүнийг татна.
-    if (!get().productsFetchedAt) {
-      await get().loadProducts();
+      // Chef-ийн жор үнэ агуулдаггүй тул багцын үнийг каталогийн бараагаар тооцно.
+      // Каталог хараахан ачаалагдаагүй бол эхлээд түүнийг татна.
+      if (!get().productsFetchedAt) {
+        await get().loadProducts();
+      }
+
+      const result = await ZityChefService.fetchRecipeKits(get().products);
+
+      set((current) => ({
+        recipeKits: result.data,
+        isLoadingKits: false,
+        kitsFetchedAt: Date.now(),
+        // Аль нэг эндпойнт амьд бол холболтыг live гэж үзнэ
+        connection: result.isLive ? connectionFrom(true, null) : current.connection,
+      }));
+    })();
+    try {
+      await kitsPromise;
+    } finally {
+      kitsPromise = null;
     }
-
-    const result = await ZityChefService.fetchRecipeKits(get().products);
-
-    set((current) => ({
-      recipeKits: result.data,
-      isLoadingKits: false,
-      kitsFetchedAt: Date.now(),
-      // Аль нэг эндпойнт амьд бол холболтыг live гэж үзнэ
-      connection: result.isLive ? connectionFrom(true, null) : current.connection,
-    }));
   },
 
   loadFridge: async (options) => {
     const state = get();
-    if (state.isLoadingFridge || isFresh(state.fridgeFetchedAt, options?.force)) return;
+    if (isFresh(state.fridgeFetchedAt, options?.force)) return;
+    if (fridgePromise) return fridgePromise;
 
-    set({ isLoadingFridge: true });
-    const result = await ZityChefService.fetchFridgeItems();
+    fridgePromise = (async () => {
+      set({ isLoadingFridge: true });
+      const result = await ZityChefService.fetchFridgeItems();
 
-    set((current) => ({
-      fridgeItems: result.data,
-      isLoadingFridge: false,
-      fridgeFetchedAt: Date.now(),
-      connection: result.isLive ? connectionFrom(true, null) : current.connection,
-    }));
+      set((current) => ({
+        fridgeItems: result.data,
+        isLoadingFridge: false,
+        fridgeFetchedAt: Date.now(),
+        connection: result.isLive ? connectionFrom(true, null) : current.connection,
+      }));
+    })();
+    try {
+      await fridgePromise;
+    } finally {
+      fridgePromise = null;
+    }
   },
 
   /**
@@ -169,7 +205,11 @@ export const useCatalogStore = create<CatalogState>((set, get) => ({
 
     const result = await ZityChefService.updateFridgeItem(id, { quantity });
     if (!result.success) {
-      set({ fridgeItems: previous });
+      // Roll back only this item — a whole-list snapshot restore would also
+      // undo any other edit (e.g. a delete) that completed in the meantime.
+      set((current) => ({
+        fridgeItems: current.fridgeItems.map((item) => (item.id === id ? target : item)),
+      }));
       return { ok: false, message: result.message };
     }
 
@@ -185,7 +225,13 @@ export const useCatalogStore = create<CatalogState>((set, get) => ({
 
     const result = await ZityChefService.removeFridgeItem(id);
     if (!result.success) {
-      set({ fridgeItems: previous });
+      // Re-insert just this item rather than restoring the whole snapshot,
+      // which would also resurrect anything else removed in the meantime.
+      set((current) => ({
+        fridgeItems: current.fridgeItems.some((item) => item.id === id)
+          ? current.fridgeItems
+          : [...current.fridgeItems, target],
+      }));
       return { ok: false, message: result.message };
     }
 

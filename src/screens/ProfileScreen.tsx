@@ -129,7 +129,7 @@ export function ProfileScreen() {
     <AppShell showSearch={false} title="Профайл" maxWidth="md">
       <div className="space-y-4">
         {/* Профайлын толгой */}
-        <section className="zity-brand-surface relative overflow-hidden rounded-3xl p-6 shadow-xl">
+        <section className="zity-brand-surface relative overflow-hidden rounded-card p-6 shadow-xl">
           <div className="relative z-10">
             <div className="flex items-center gap-4">
               {profile.avatarUrl ? (
@@ -207,7 +207,7 @@ export function ProfileScreen() {
 
         {/* Zity Chef холболт */}
         <section
-          className={`rounded-3xl border p-4 shadow-xs ${
+          className={`rounded-card border p-4 shadow-xs ${
             profile.isZityChefConnected
               ? 'border-emerald-500/30 bg-emerald-500/10'
               : 'border-border bg-surface'

@@ -47,7 +47,7 @@ export function RecipeKitsScreen() {
 
   return (
     <AppShell showSearch={false} title="Орц багцууд" maxWidth="xl">
-        <section className="zity-brand-surface relative mb-6 overflow-hidden rounded-3xl p-6 shadow-xl sm:p-8">
+        <section className="zity-brand-surface relative mb-6 overflow-hidden rounded-card p-6 shadow-xl sm:p-8">
           <div className="relative z-10">
             <div className="mb-2 flex flex-wrap items-center gap-2">
               <span className="flex items-center gap-1.5 rounded-full border border-emerald-400/30 bg-emerald-500/20 px-3 py-1 text-xs font-extrabold text-emerald-200">
@@ -110,7 +110,7 @@ export function RecipeKitsScreen() {
                 return (
                   <article
                     key={bundle.id}
-                    className="flex flex-col justify-between overflow-hidden rounded-3xl border border-border bg-surface shadow-xs transition-all hover:border-emerald-500/30"
+                    className="flex flex-col justify-between overflow-hidden rounded-card border border-border bg-surface shadow-xs transition-all hover:border-emerald-500/30"
                   >
                     <div>
                       <div className="relative h-48 w-full bg-surface-hover">

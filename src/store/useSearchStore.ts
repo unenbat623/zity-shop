@@ -22,7 +22,8 @@ export const useSearchStore = create<SearchState>((set) => ({
 
   // Хайлт эхлэхэд ангиллын шүүлтийг цэвэрлэнэ — хоёул зэрэг үйлчилбэл
   // хэрэглэгч "юу ч олдохгүй" байдалд ордог
-  setSearchQuery: (query) => set({ searchQuery: query }),
+  setSearchQuery: (query) =>
+    set(query.trim() ? { searchQuery: query, selectedCategorySlug: null } : { searchQuery: query }),
 
   setSelectedCategorySlug: (slug) => set({ selectedCategorySlug: slug, searchQuery: '' }),
 

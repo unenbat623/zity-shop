@@ -9,7 +9,6 @@ import {
   Layers,
   Plus,
   SearchX,
-  Sparkles,
   Wifi,
   WifiOff,
 } from 'lucide-react';
@@ -91,37 +90,32 @@ export function HomeScreen() {
         {/* Hero */}
         {!isFiltering && (
           <section className="mb-8">
-            <div className="zity-brand-surface relative overflow-hidden rounded-3xl p-6 shadow-xl sm:p-8">
+            <div className="zity-brand-surface relative overflow-hidden rounded-card p-7 shadow-xl sm:p-10">
               <div className="relative z-10 max-w-xl">
-                <div className="mb-3 flex flex-wrap items-center gap-2">
-                  <span className="flex items-center gap-1.5 rounded-full border border-emerald-400/30 bg-emerald-500/20 px-3 py-1 text-xs font-extrabold text-emerald-200">
-                    <Sparkles className="h-3.5 w-3.5 text-amber-300" /> Zity Chef × Odoo ERP
-                  </span>
-                  <span
-                    className={`flex items-center gap-1 rounded-full border px-2.5 py-1 text-[10px] font-extrabold ${
-                      isChefLive
-                        ? 'border-emerald-400/40 bg-emerald-500/25 text-emerald-100'
-                        : 'border-amber-400/30 bg-amber-500/20 text-amber-100'
-                    }`}
-                    title={connection.message}
-                  >
-                    {isChefLive ? (
-                      <>
-                        <Wifi className="h-3 w-3 animate-pulse" /> Chef backend live
-                      </>
-                    ) : (
-                      <>
-                        <WifiOff className="h-3 w-3" /> Локал каталог
-                      </>
-                    )}
-                  </span>
-                </div>
+                <span
+                  className={`mb-4 inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[10px] font-bold ${
+                    isChefLive
+                      ? 'border-emerald-400/30 bg-emerald-500/15 text-emerald-100'
+                      : 'border-amber-400/25 bg-amber-500/15 text-amber-100'
+                  }`}
+                  title={connection.message}
+                >
+                  {isChefLive ? (
+                    <>
+                      <Wifi className="h-3 w-3" /> Chef backend live
+                    </>
+                  ) : (
+                    <>
+                      <WifiOff className="h-3 w-3" /> Локал каталог
+                    </>
+                  )}
+                </span>
 
-                <h1 className="mb-3 text-2xl font-black leading-snug tracking-tight text-white sm:text-3xl lg:text-4xl">
+                <h1 className="mb-3 text-2xl font-extrabold leading-snug tracking-tight text-white sm:text-3xl lg:text-4xl">
                   Хоолны шинэхэн орцыг <br />
                   <span className="text-emerald-400">Zity Chef & Odoo</span>-р шууд хүргэнэ
                 </h1>
-                <p className="mb-5 max-w-lg text-xs leading-relaxed text-emerald-100/80 sm:text-sm">
+                <p className="mb-6 max-w-lg text-xs leading-relaxed text-emerald-100/70 sm:text-sm">
                   Zity Chef-ийн жорын дагуу бэлтгэсэн орц багцууд болон өдөр тутмын хүнсийг 30 минутад аваарай.
                 </p>
 
@@ -141,7 +135,7 @@ export function HomeScreen() {
                 </div>
               </div>
 
-              <ChefHat className="pointer-events-none absolute -bottom-6 -right-6 hidden h-56 w-56 rotate-12 text-white/10 sm:block" />
+              <ChefHat className="pointer-events-none absolute -bottom-8 -right-8 hidden h-48 w-48 text-white/5 sm:block" />
             </div>
           </section>
         )}
@@ -165,7 +159,7 @@ export function HomeScreen() {
               {featuredKits.map((bundle) => (
                 <article
                   key={bundle.id}
-                  className="group flex flex-col justify-between overflow-hidden rounded-3xl border border-border bg-surface shadow-xs transition-all hover:border-emerald-500/30"
+                  className="group flex flex-col justify-between overflow-hidden rounded-card border border-border bg-surface shadow-xs transition-all hover:border-emerald-500/30"
                 >
                   <div>
                     <div className="relative h-44 w-full overflow-hidden bg-surface-hover">
@@ -254,7 +248,7 @@ export function HomeScreen() {
           {isLoadingProducts && products.length === 0 ? (
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5">
               {Array.from({ length: 12 }).map((_, index) => (
-                <div key={index} className="overflow-hidden rounded-3xl border border-border bg-surface">
+                <div key={index} className="overflow-hidden rounded-card border border-border bg-surface">
                   <Skeleton className="aspect-square w-full" />
                   <div className="space-y-2 p-3.5">
                     <Skeleton className="h-3 w-16" />
@@ -271,7 +265,7 @@ export function HomeScreen() {
               ))}
             </div>
           ) : (
-            <div className="rounded-3xl border border-border bg-surface p-10 text-center">
+            <div className="rounded-card border border-border bg-surface p-10 text-center">
               <SearchX className="mx-auto mb-3 h-8 w-8 text-text-subtle" />
               <p className="text-sm font-bold text-text-main">
                 {searchQuery.trim()
@@ -287,7 +281,7 @@ export function HomeScreen() {
         <BottomSheet isOpen={Boolean(selectedProduct)} onClose={() => setSelectedProduct(null)}>
         {selectedProduct && (
           <div className="mx-auto flex max-w-lg flex-col">
-            <div className="relative mb-4 aspect-square w-full overflow-hidden rounded-3xl border border-border bg-surface-hover">
+            <div className="relative mb-4 aspect-square w-full overflow-hidden rounded-card border border-border bg-surface-hover">
               <img
                 src={selectedProduct.image}
                 alt={selectedProduct.name}

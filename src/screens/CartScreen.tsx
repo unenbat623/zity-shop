@@ -240,7 +240,7 @@ export function CartScreen() {
                 return (
                   <div
                     key={item.id}
-                    className={`flex items-center gap-3 rounded-3xl border bg-surface p-3 shadow-xs sm:p-4 ${
+                    className={`flex items-center gap-3 rounded-card border bg-surface p-3 shadow-xs sm:p-4 ${
                       isUnavailable
                         ? 'border-red-500/40'
                         : isOverStock
@@ -296,7 +296,7 @@ export function CartScreen() {
                         <div className="flex shrink-0 items-center gap-2 rounded-full border border-border bg-surface-hover px-2 py-1">
                           <button
                             onClick={() => decreaseQuantity(item.id)}
-                            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-surface text-text-main shadow-xs transition-all hover:bg-border active:scale-95"
+                            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-surface text-text-main shadow-xs transition-all hover:bg-border active:scale-95"
                             aria-label="Тоо хасах"
                           >
                             <Minus className="h-3 w-3" />
@@ -307,7 +307,7 @@ export function CartScreen() {
                           <button
                             onClick={() => handleIncrease(item.id)}
                             disabled={item.quantity >= item.stock}
-                            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-surface text-text-main shadow-xs transition-all hover:bg-border active:scale-95 disabled:opacity-40"
+                            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-surface text-text-main shadow-xs transition-all hover:bg-border active:scale-95 disabled:opacity-40"
                             aria-label="Тоо нэмэх"
                           >
                             <Plus className="h-3 w-3" />

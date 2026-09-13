@@ -388,6 +388,17 @@ export const useCartStore = create<CartState>()(
         couponCode: state.couponCode,
         discountPercentage: state.discountPercentage,
       }),
+      // The persisted discount % is never re-checked against COUPONS on its
+      // own — a code removed or re-priced after checkout closed still
+      // applies its old discount indefinitely for anyone who had it active.
+      onRehydrateStorage: () => (state) => {
+        if (!state?.couponCode) return;
+        const current = COUPONS[state.couponCode] ?? 0;
+        if (current !== state.discountPercentage) {
+          state.couponCode = current > 0 ? state.couponCode : '';
+          state.discountPercentage = current;
+        }
+      },
     }
   )
 );

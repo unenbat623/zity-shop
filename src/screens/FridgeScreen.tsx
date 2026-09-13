@@ -51,7 +51,7 @@ export function FridgeScreen() {
 
   return (
     <AppShell showSearch={false} title="Zity Chef хөргөгч" maxWidth="lg">
-        <section className="zity-brand-surface mb-6 overflow-hidden rounded-3xl p-6 shadow-xl">
+        <section className="zity-brand-surface mb-6 overflow-hidden rounded-card p-6 shadow-xl">
           {/* Нарийн дэлгэцэнд гарчиг, товч хоёр шахцалдахгүйн тулд босоо байрлана */}
           <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
             <div className="min-w-0">
@@ -120,7 +120,7 @@ export function FridgeScreen() {
           ) : fridgeItems.length > 0 ? (
             fridgeItems.map((item) => <FridgeCard key={item.id} item={item} />)
           ) : (
-            <div className="col-span-full rounded-3xl border border-dashed border-border bg-surface p-10 text-center">
+            <div className="col-span-full rounded-card border border-dashed border-border bg-surface p-10 text-center">
               <PackageOpen className="mx-auto mb-3 h-8 w-8 text-emerald-500" />
               <p className="text-sm font-bold text-text-main">Хөргөгч хоосон байна.</p>
               <p className="mt-1 text-xs text-text-muted">
