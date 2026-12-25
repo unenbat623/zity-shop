@@ -38,7 +38,7 @@ export const MOCK_PRODUCTS: Product[] = [
     name: "Хонины ястай мах (1кг)",
     price: 13500,
     discountPrice: 12200,
-    image: "https://images.unsplash.com/photo-1603048297172-c92544798d5e?w=600&q=80",
+    image: "https://images.unsplash.com/photo-1542838132-92c53300491e?w=600&q=80",
     category: "Мах, махан бүтээгдэхүүн",
     categorySlug: "meat",
     description: "Шөлний зориулалттай шинэхэн хонины ястай мах. Амтлаг, шим тэжээлтэй.",

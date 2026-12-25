@@ -8,7 +8,7 @@
  *  - алдааг нэг төрлийн `ApiError` болгож, дэлгэц дээр ойлгомжтой мессеж гаргах боломж өгнө
  */
 
-import { getChefApiBase } from '../lib/env';
+import { env, getChefApiBase, IS_DEV } from '../lib/env';
 
 const DEFAULT_TIMEOUT_MS = 8000;
 
@@ -105,6 +105,11 @@ function buildUrl(path: string): string {
  */
 export async function chefRequest<T>(path: string, options: RequestOptions = {}): Promise<T> {
   const { method = 'GET', body, timeoutMs = DEFAULT_TIMEOUT_MS, signal, requireAuth = false } = options;
+
+  // Backend тохируулаагүй бол хүсэлт илгээхгүй, дуудагч нь локал каталог руу шилжинэ
+  if (!IS_DEV && !env.chefApiUrl) {
+    throw new ApiError('network', path, 'Zity Chef backend тохируулаагүй байна.');
+  }
 
   const token = await tokenProvider();
   if (requireAuth && !token) {

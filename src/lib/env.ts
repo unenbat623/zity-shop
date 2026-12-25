@@ -25,10 +25,10 @@ export const env = {
   appEnv: readString('VITE_APP_ENV', IS_DEV ? 'development' : 'production'),
 
   /** Апп-ын public хаяг — OG/canonical зэрэг абсолют URL шаарддаг газарт */
-  siteUrl: readString('VITE_SITE_URL', 'https://zity-shop.vercel.app').replace(/\/+$/, ''),
+  siteUrl: readString('VITE_SITE_URL', 'https://zity-shop.batbaatarunenbat20.workers.dev').replace(/\/+$/, ''),
 
   /** Zity Chef backend-ийн public base URL */
-  chefApiUrl: readString('VITE_ZITY_CHEF_API_URL', 'http://localhost:3002').replace(/\/+$/, ''),
+  chefApiUrl: readString('VITE_ZITY_CHEF_API_URL', IS_DEV ? 'http://localhost:3002' : '').replace(/\/+$/, ''),
 
   supabaseUrl: readString('VITE_SUPABASE_URL').replace(/\/+$/, ''),
   supabaseAnonKey: readString('VITE_SUPABASE_ANON_KEY'),
